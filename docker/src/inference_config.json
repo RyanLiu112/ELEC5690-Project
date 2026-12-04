@@ -1,0 +1,20 @@
+{
+  "nnunet_model_dir": "/user/nnUNet_results",
+  "dataset_name": "Dataset502_TriALS_Venous_MW",
+  "trainer_plans_cfg": "nnUNetTrainer_TriALS_InstVolBlob_500ep__nnUNetResEncUNetMPlans__3d_fullres",
+  "checkpoint_name": "checkpoint_final.pth",
+  "folds_gpu": [0, 1, 2, 3, 4],
+  "folds_cpu": [0],
+  "input_mode": "multiwindow",
+  "tile_step_size_gpu": 0.5,
+  "tile_step_size_cpu": 0.6,
+  "use_hysteresis": true,
+  "hysteresis": {
+    "tau_seed": 0.65,
+    "tau_grow": 0.40,
+    "min_z_span": 2,
+    "min_volume_mm3": 12.0,
+    "fill_holes": true,
+    "high_conf_rescue": 0.85
+  }
+}

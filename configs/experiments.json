@@ -1,0 +1,96 @@
+{
+  "project": "ELEC5690-26fall Final Project (Group02 — LIU Runze & YE Yuxiao)",
+  "dataset_audit_facts": {
+    "total_cases": 80,
+    "egypt_cases": 60,
+    "china_cases": 20,
+    "empty_venous_cases": 6,
+    "total_lesions_6conn": 183,
+    "median_lesion_volume_mm3": 1532.17,
+    "egypt_median_depth_slices": 623,
+    "china_median_depth_slices": 271
+  },
+  "experiments": {
+    "B0": {
+      "description": "Vanilla 3D nnU-Net v2 PlainConv (matches official TriALS Docker template)",
+      "dataset_id": 501,
+      "dataset_name": "Dataset501_TriALS_Venous",
+      "plans": "nnUNetPlans",
+      "config": "3d_fullres",
+      "trainer": "nnUNetTrainer_TriALS_250ep",
+      "postprocess": "argmax"
+    },
+    "B1": {
+      "description": "Modern Strong Backbone: 3D nnU-Net v2 ResEnc-M on raw HU CT",
+      "dataset_id": 501,
+      "dataset_name": "Dataset501_TriALS_Venous",
+      "plans": "nnUNetResEncUNetMPlans",
+      "config": "3d_fullres",
+      "trainer": "nnUNetTrainer_TriALS_250ep",
+      "postprocess": "argmax"
+    },
+    "M1": {
+      "description": "B1 + 3-Channel Multi-Window Radiologist CT + Physics OOD Augmentation",
+      "dataset_id": 502,
+      "dataset_name": "Dataset502_TriALS_Venous_MW",
+      "plans": "nnUNetResEncUNetMPlans",
+      "config": "3d_fullres",
+      "trainer": "nnUNetTrainer_TriALS_OODAug_250ep",
+      "postprocess": "argmax"
+    },
+    "M2a": {
+      "description": "M1 + Uniform Lesion-Instance Patch Sampling (ablation vs voxel-uniform)",
+      "dataset_id": 502,
+      "dataset_name": "Dataset502_TriALS_Venous_MW",
+      "plans": "nnUNetResEncUNetMPlans",
+      "config": "3d_fullres",
+      "trainer": "nnUNetTrainer_TriALS_InstUniform_250ep",
+      "postprocess": "argmax"
+    },
+    "M2b": {
+      "description": "M1 + Volume-Weighted Instance Patch Sampling (inv-sqrt volume, clipped [1/3, 3])",
+      "dataset_id": 502,
+      "dataset_name": "Dataset502_TriALS_Venous_MW",
+      "plans": "nnUNetResEncUNetMPlans",
+      "config": "3d_fullres",
+      "trainer": "nnUNetTrainer_TriALS_InstVol_250ep",
+      "postprocess": "argmax"
+    },
+    "M3": {
+      "description": "M2b + Lesion-Instance Blob Loss (full Track A training recipe)",
+      "dataset_id": 502,
+      "dataset_name": "Dataset502_TriALS_Venous_MW",
+      "plans": "nnUNetResEncUNetMPlans",
+      "config": "3d_fullres",
+      "trainer": "nnUNetTrainer_TriALS_InstVolBlob_250ep",
+      "postprocess": "argmax"
+    },
+    "M4": {
+      "description": "M3 + Nested-CV Calibrated 3D Hysteresis & Physical-Prior Post-Processing",
+      "dataset_id": 502,
+      "dataset_name": "Dataset502_TriALS_Venous_MW",
+      "plans": "nnUNetResEncUNetMPlans",
+      "config": "3d_fullres",
+      "trainer": "nnUNetTrainer_TriALS_InstVolBlob_500ep",
+      "postprocess": "hysteresis_nested_cv"
+    },
+    "TB1_LiverSDM": {
+      "description": "[Track B, pending TA approval] M4 + Stage-1 TotalSegmentator Liver-ROI & Signed Distance Map (AGC, ICLR 2026)",
+      "dataset_id": 503,
+      "dataset_name": "Dataset503_TriALS_Venous_MW_LiverSDM",
+      "plans": "nnUNetResEncUNetMPlans",
+      "config": "3d_fullres",
+      "trainer": "nnUNetTrainer_TriALS_InstVolBlob_500ep",
+      "postprocess": "hysteresis_nested_cv"
+    },
+    "TB2_nnFoundation": {
+      "description": "[Track B, pending TA approval] MIC-DKFZ/nnFoundationCNN (ResEnc-L) fine-tuned with InstVolBlob_FT250ep",
+      "dataset_id": 501,
+      "dataset_name": "Dataset501_TriALS_Venous",
+      "plans": "nnssl_nnFoundationCNN",
+      "config": "3d_fullres",
+      "trainer": "nnUNetTrainer_TriALS_InstVolBlob_FT250ep",
+      "postprocess": "hysteresis_nested_cv"
+    }
+  }
+}

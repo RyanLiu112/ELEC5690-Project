@@ -1,0 +1,114 @@
+{
+  "total_cases": 80,
+  "cases_by_center": {
+    "egypt": 60,
+    "china": 20
+  },
+  "empty_label_cases": [
+    "TriALS-29",
+    "TriALS-63",
+    "TriALS-68",
+    "TriALS-76",
+    "TriALS-79",
+    "TriALS-95"
+  ],
+  "orientations": [
+    "LPS"
+  ],
+  "label_value_sets": [
+    "0",
+    "0,1"
+  ],
+  "total_lesions_6conn": 183,
+  "lesions_by_center": {
+    "egypt": 151,
+    "china": 32
+  },
+  "lesion_volume_mm3": {
+    "min": 0.35,
+    "p10": 47.25,
+    "p25": 204.0,
+    "median": 1532.17,
+    "p75": 7621.52,
+    "p90": 75875.4,
+    "max": 2922395.68
+  },
+  "lesion_volume_mm3_by_center": {
+    "china": {
+      "min": 0.35,
+      "p10": 0.93,
+      "p25": 26.64,
+      "median": 27385.51,
+      "p75": 321276.26,
+      "p90": 1277926.48,
+      "max": 1679575.59
+    },
+    "egypt": {
+      "min": 14.44,
+      "p10": 76.92,
+      "p25": 278.09,
+      "median": 1220.5,
+      "p75": 4374.65,
+      "p90": 30326.22,
+      "max": 2922395.68
+    }
+  },
+  "lesion_size_buckets": {
+    "1k-10k": 56,
+    "10k-100k": 24,
+    "100-1k": 57,
+    "<100": 28,
+    ">=100k": 18
+  },
+  "lesion_size_buckets_by_center": {
+    "china": {
+      "1k-10k": 2,
+      ">=100k": 11,
+      "10k-100k": 7,
+      "<100": 11,
+      "100-1k": 1
+    },
+    "egypt": {
+      "1k-10k": 54,
+      "10k-100k": 17,
+      "100-1k": 56,
+      "<100": 17,
+      ">=100k": 7
+    }
+  },
+  "z_span_distribution": {
+    "z_span_eq_1": 9,
+    "z_span_eq_2": 7,
+    "z_span_ge_3": 167
+  },
+  "spacing_median_mm": [
+    0.8642,
+    0.8642,
+    1.0
+  ],
+  "spacing_median_by_center_mm": {
+    "china": [
+      0.7344,
+      0.7344,
+      1.0
+    ],
+    "egypt": [
+      0.9092,
+      0.9092,
+      0.8
+    ]
+  },
+  "depth_slices_by_center": {
+    "china": {
+      "min": 196,
+      "median": 271,
+      "max": 693
+    },
+    "egypt": {
+      "min": 344,
+      "median": 623,
+      "max": 819
+    }
+  },
+  "anomalies": []
+}

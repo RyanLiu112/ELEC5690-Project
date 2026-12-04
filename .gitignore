@@ -1,0 +1,43 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+venv/
+build/
+dist/
+
+# macOS / Editors
+.DS_Store
+.vscode/
+.idea/
+
+# Data, nnU-Net working dirs, checkpoints, large binary artifacts (anchored to repo root!)
+/data/
+/work/
+/runs/
+/outputs/
+/nnUNet_raw/
+/nnUNet_preprocessed/
+/nnUNet_results/
+*.nii
+*.nii.gz
+*.npz
+*.npy
+*.b2nd
+*.pth
+*.pt
+*.ckpt
+*.tar
+*.tar.gz
+
+# Docker bundled checkpoints (keep code in git, keep weights out of git)
+docker/src/model_weights/
+docker/src/nnUNet_results/
+docker/sample_test_data/
+
+# Keep small metadata artifacts tracked explicitly
+!artifacts/*.csv
+!artifacts/*.json
+!artifacts/*.md

@@ -1,0 +1,164 @@
+"""Prepare nnU-Net v2 raw datasets from read-only TriALS Task 1 data.
+
+Supports three clean dataset configurations:
+- `raw` (Dataset501_TriALS_Venous):
+    1-channel native HU CT ("CT" normalization) -> standard nnU-Net v2 baseline (B0/B1).
+- `multiwindow` (Dataset502_TriALS_Venous_MW):
+    3-channel physically windowed CT in [0, 1] ("noNorm") -> zero fold-leakage Track A (M1-M4).
+- `multiwindow_liver` (Dataset503_TriALS_Venous_MW_LiverSDM):
+    4-channel (3 MW + Liver Signed Distance Map, optional liver bbox crop) -> Track B.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import shutil
+from pathlib import Path
+from typing import Dict, Optional
+
+import nibabel as nib
+import numpy as np
+
+from .audit import discover_cases, resolve_dataset_root
+from .liver_roi import compute_liver_bbox, compute_liver_sdm, crop_to_bbox
+from .windowing import DEFAULT_WINDOWS, apply_multi_window
+
+
+DATASET_NAMES: Dict[str, str] = {
+    "raw": "Dataset501_TriALS_Venous",
+    "multiwindow": "Dataset502_TriALS_Venous_MW",
+    "multiwindow_liver": "Dataset503_TriALS_Venous_MW_LiverSDM",
+}
+
+
+def _save_cropped_nifti(
+    data: np.ndarray,
+    ref_img: nib.Nifti1Image,
+    out_path: Path,
+    bbox: Optional[tuple] = None,
+) -> None:
+    affine = ref_img.affine.copy()
+    if bbox is not None:
+        offset = np.array([bbox[0].start, bbox[1].start, bbox[2].start, 1.0], dtype=np.float64)
+        affine[:3, 3] = (ref_img.affine @ offset)[:3]
+    hdr = ref_img.header.copy()
+    hdr.set_data_dtype(data.dtype)
+    nib.save(nib.Nifti1Image(data, affine, hdr), str(out_path))
+
+
+def prepare_dataset(
+    trials_root: Path,
+    nnunet_raw_dir: Path,
+    mode: str = "multiwindow",
+    liver_mask_dir: Optional[Path] = None,
+    crop_liver: bool = False,
+    margin_mm: float = 15.0,
+    limit: Optional[int] = None,
+) -> Path:
+    if mode not in DATASET_NAMES:
+        raise ValueError(f"Unknown mode '{mode}'. Choose from {list(DATASET_NAMES)}.")
+    if mode == "multiwindow_liver" and liver_mask_dir is None:
+        raise ValueError("--liver-mask-dir is required for mode='multiwindow_liver'.")
+
+    trials_root = resolve_dataset_root(trials_root)
+    ds_name = DATASET_NAMES[mode]
+    ds_dir = nnunet_raw_dir / ds_name
+    images_tr = ds_dir / "imagesTr"
+    labels_tr = ds_dir / "labelsTr"
+    images_tr.mkdir(parents=True, exist_ok=True)
+    labels_tr.mkdir(parents=True, exist_ok=True)
+
+    case_ids = discover_cases(trials_root)
+    if limit is not None:
+        case_ids = case_ids[:limit]
+
+    for idx, cid in enumerate(case_ids, start=1):
+        img_src = trials_root / "imagesTr" / cid / f"{cid}_venous.nii.gz"
+        lbl_src = trials_root / "labelsTr" / cid / f"{cid}_venous.nii.gz"
+        if not img_src.exists() or not lbl_src.exists():
+            raise FileNotFoundError(f"Missing venous pair for {cid}: {img_src}, {lbl_src}")
+
+        im = nib.load(str(img_src))
+        lb = nib.load(str(lbl_src))
+        lbl_arr = np.asarray(lb.dataobj)
+        unique_vals = set(np.unique(lbl_arr).tolist())
+        if not unique_vals.issubset({0, 1}):
+            raise ValueError(f"{cid}: expected binary {{0, 1}} label, got {sorted(unique_vals)}")
+        lbl_u8 = lbl_arr.astype(np.uint8, copy=False)
+
+        if mode == "raw":
+            # Keep native HU untouched via copy (read-only source preserved)
+            shutil.copy2(img_src, images_tr / f"{cid}_0000.nii.gz")
+            _save_cropped_nifti(lbl_u8, lb, labels_tr / f"{cid}.nii.gz")
+        else:
+            hu = np.asarray(im.dataobj, dtype=np.float32)
+            mw = apply_multi_window(hu, DEFAULT_WINDOWS)  # (3, X, Y, Z) in [0, 1]
+            bbox = None
+
+            if mode == "multiwindow_liver":
+                assert liver_mask_dir is not None
+                lm_path = liver_mask_dir / f"{cid}.nii.gz"
+                if not lm_path.exists():
+                    raise FileNotFoundError(f"Missing liver mask: {lm_path}")
+                lm_arr = np.asarray(nib.load(str(lm_path)).dataobj)
+                spacing = tuple(float(z) for z in im.header.get_zooms()[:3])
+                sdm = compute_liver_sdm(lm_arr, spacing)
+                if crop_liver:
+                    bbox = compute_liver_bbox(lm_arr, spacing, margin_mm=margin_mm)
+                    mw = crop_to_bbox(mw, bbox)
+                    sdm = crop_to_bbox(sdm, bbox)
+                    lbl_u8 = crop_to_bbox(lbl_u8, bbox)
+                _save_cropped_nifti(sdm, im, images_tr / f"{cid}_0003.nii.gz", bbox=bbox)
+
+            for ch in range(mw.shape[0]):
+                _save_cropped_nifti(mw[ch], im, images_tr / f"{cid}_{ch:04d}.nii.gz", bbox=bbox)
+            _save_cropped_nifti(lbl_u8, lb, labels_tr / f"{cid}.nii.gz", bbox=bbox)
+
+        if idx % 10 == 0 or idx == len(case_ids):
+            print(f"[{mode}] Prepared {idx}/{len(case_ids)} cases -> {ds_dir}")
+
+    if mode == "raw":
+        channel_names = {"0": "CT"}
+    elif mode == "multiwindow":
+        channel_names = {"0": "noNorm", "1": "noNorm", "2": "noNorm"}
+    else:
+        channel_names = {"0": "noNorm", "1": "noNorm", "2": "noNorm", "3": "noNorm"}
+
+    dataset_json = {
+        "channel_names": channel_names,
+        "labels": {"background": 0, "lesion": 1},
+        "numTraining": len(case_ids),
+        "file_ending": ".nii.gz",
+        "overwrite_image_reader_writer": "SimpleITKIO",
+    }
+    with open(ds_dir / "dataset.json", "w", encoding="utf-8") as f:
+        json.dump(dataset_json, f, indent=2)
+
+    return ds_dir
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Prepare nnU-Net v2 raw datasets from TriALS.")
+    parser.add_argument("--trials-dir", type=Path, required=True, help="Read-only Dataset_TriALS directory.")
+    parser.add_argument("--nnunet-raw", type=Path, required=True, help="Target nnUNet_raw directory.")
+    parser.add_argument("--mode", choices=list(DATASET_NAMES), default="multiwindow")
+    parser.add_argument("--liver-mask-dir", type=Path, default=None, help="Directory with <case_id>.nii.gz liver masks (Track B).")
+    parser.add_argument("--crop-liver", action="store_true", help="Crop to liver bbox + margin_mm (Track B).")
+    parser.add_argument("--margin-mm", type=float, default=15.0)
+    parser.add_argument("--limit", type=int, default=None, help="Optional cap for quick smoke test.")
+    args = parser.parse_args()
+
+    prepare_dataset(
+        trials_root=args.trials_dir,
+        nnunet_raw_dir=args.nnunet_raw,
+        mode=args.mode,
+        liver_mask_dir=args.liver_mask_dir,
+        crop_liver=args.crop_liver,
+        margin_mm=args.margin_mm,
+        limit=args.limit,
+    )
+
+
+if __name__ == "__main__":
+    main()

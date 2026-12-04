@@ -1,0 +1,15 @@
+# Minimal deterministic inference dependencies for finalproj-group02
+# (Ubuntu 22.04 + Python 3.11 + PyTorch CUDA already provided by base image)
+numpy>=1.26,<2.0
+scipy==1.14.1
+nibabel>=5.0
+SimpleITK>=2.2.1
+tqdm>=4.65
+nnunetv2==2.9.0
+acvl-utils>=0.2.8,<0.3
+dynamic-network-architectures>=0.4.4,<0.5
+batchgenerators>=0.25.6
+batchgeneratorsv2>=0.3.8
+scikit-image>=0.21
+blosc2>=4.15.0
+safetensors>=0.4.0
