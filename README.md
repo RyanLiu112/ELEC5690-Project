@@ -65,7 +65,7 @@ Default server paths configured in `scripts/env.sh`:
 ```bash
 cd /mnt/bn/videocut-dreamina/lrz/ELEC5690-Project
 
-# 1. Install PyTorch 2.8.0 (cu129; note nnunetv2 2.9.0 forbids torch 2.9.*) & project dependencies
+# 1. Install PyTorch 2.8.0 (cu129; note nnunetv2 2.8.1 forbids torch 2.9.*) & project dependencies
 pip install torch==2.8.0 torchvision==0.23.0 torchaudio==2.8.0 --index-url https://download.pytorch.org/whl/cu129
 pip install -r requirements.txt
 pip install -e .

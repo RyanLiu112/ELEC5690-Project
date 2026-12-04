@@ -1,5 +1,5 @@
 # Recommended training stack: Ubuntu 22.04 + Python 3.11 + PyTorch 2.8.0 + CUDA 12.9 (or 12.8)
-# Install PyTorch CUDA wheel FIRST (note: nnunetv2 2.9.0 forbids torch 2.9.*):
+# Install PyTorch CUDA wheel FIRST (note: nnunetv2 2.8.1 forbids torch 2.9.*):
 #   pip install torch==2.8.0 torchvision==0.23.0 torchaudio==2.8.0 --index-url https://download.pytorch.org/whl/cu129
 
 # Core scientific & NIfTI I/O (scipy<1.15 required by unmodified official evaluate.py)
@@ -14,8 +14,8 @@ tqdm>=4.65
 # Official TriALS evaluation dependency
 medpy>=0.5.2
 
-# 3D segmentation training framework (aligned with Docker inference version)
-nnunetv2==2.9.0
+# 3D segmentation training framework (latest PyPI release; aligned with Docker inference)
+nnunetv2==2.8.1
 
 # Testing
 pytest>=7.4

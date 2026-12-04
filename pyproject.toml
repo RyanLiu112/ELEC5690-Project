@@ -18,7 +18,7 @@ dependencies = [
 [project.optional-dependencies]
 train = [
     "torch>=2.6,!=2.9.*",
-    "nnunetv2==2.9.0",
+    "nnunetv2==2.8.1",
     "SimpleITK>=2.2.1",
     "medpy>=0.5.2",
     "scikit-learn>=1.3",
