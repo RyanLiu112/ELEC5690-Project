@@ -175,7 +175,7 @@ def analyze_fps(
             "tp_min_vol_mm3": round(float(min(r["vol_mm3"] for r in tps)), 1) if tps else 0.0,
             "tp_min_peak_prob": round(float(min(r["peak_prob"] for r in tps)), 3) if tps else 0.0,
             "tp_min_z_span": int(min(r["z_span"] for r in tps)) if tps else 0,
-            "borderline_ious": sorted([r["best_iou"] for r in bdr], reverse=True),
+            "borderline_ious_top15": sorted([r["best_iou"] for r in bdr], reverse=True)[:15],
         }
 
     by_center: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
