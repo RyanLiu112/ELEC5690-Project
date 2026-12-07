@@ -40,6 +40,7 @@ class _TriALSBaseTrainer(nnUNetTrainer):  # type: ignore[misc, valid-type]
     TRIALS_BLOB_WEIGHT: float = 0.0  # 0.0 -> default nnU-Net DC+CE; >0 -> BlobDiceCELoss
     TRIALS_V_MEDIAN_MM3: float = 1532.0  # Empirical median lesion volume (1532.17 mm^3) from 80-case TriALS audit
     TRIALS_CT_CHANNELS: int = 3  # Only augment CT channels (protects optional Ch3 Liver SDM)
+    TRIALS_OVERSAMPLE_FG: float | None = None  # Optional override for oversample_foreground_percent
 
     def __init__(
         self,
@@ -52,6 +53,8 @@ class _TriALSBaseTrainer(nnUNetTrainer):  # type: ignore[misc, valid-type]
         super().__init__(plans, configuration, fold, dataset_json, device)
         self.num_epochs = self.TRIALS_NUM_EPOCHS
         self.initial_lr = self.TRIALS_INITIAL_LR
+        if self.TRIALS_OVERSAMPLE_FG is not None:
+            self.oversample_foreground_percent = float(self.TRIALS_OVERSAMPLE_FG)
 
     def _build_loss(self):
         if self.TRIALS_BLOB_WEIGHT <= 0.0:
@@ -225,11 +228,68 @@ class nnUNetTrainer_TriALS_500ep(_TriALSBaseTrainer):
     TRIALS_NUM_EPOCHS = 500
 
 
+class nnUNetTrainer_TriALS_OODAug_500ep(_TriALSBaseTrainer):
+    TRIALS_NUM_EPOCHS = 500
+    TRIALS_USE_OOD_AUG = True
+
+
+class nnUNetTrainer_TriALS_InstUniform_500ep(_TriALSBaseTrainer):
+    TRIALS_NUM_EPOCHS = 500
+    TRIALS_USE_OOD_AUG = True
+    TRIALS_SAMPLING_MODE = "uniform"
+
+
+class nnUNetTrainer_TriALS_InstVol_500ep(_TriALSBaseTrainer):
+    TRIALS_NUM_EPOCHS = 500
+    TRIALS_USE_OOD_AUG = True
+    TRIALS_SAMPLING_MODE = "inv_sqrt_vol"
+
+
+class nnUNetTrainer_TriALS_InstVolBlobLight_250ep(_TriALSBaseTrainer):
+    """Softer Blob Loss weight (0.25) preserving high lesion precision."""
+
+    TRIALS_NUM_EPOCHS = 250
+    TRIALS_USE_OOD_AUG = True
+    TRIALS_SAMPLING_MODE = "inv_sqrt_vol"
+    TRIALS_BLOB_WEIGHT = 0.25
+
+
+class nnUNetTrainer_TriALS_InstVolBlobLight_500ep(_TriALSBaseTrainer):
+    TRIALS_NUM_EPOCHS = 500
+    TRIALS_USE_OOD_AUG = True
+    TRIALS_SAMPLING_MODE = "inv_sqrt_vol"
+    TRIALS_BLOB_WEIGHT = 0.25
+
+
+class nnUNetTrainer_TriALS_InstVolBlobStrong_250ep(_TriALSBaseTrainer):
+    """Higher foreground oversampling (0.50) + stronger Blob Loss (0.70) for small-lesion recall."""
+
+    TRIALS_NUM_EPOCHS = 250
+    TRIALS_USE_OOD_AUG = True
+    TRIALS_SAMPLING_MODE = "inv_sqrt_vol"
+    TRIALS_BLOB_WEIGHT = 0.70
+    TRIALS_OVERSAMPLE_FG = 0.50
+
+
 class nnUNetTrainer_TriALS_InstVolBlob_500ep(_TriALSBaseTrainer):
     TRIALS_NUM_EPOCHS = 500
     TRIALS_USE_OOD_AUG = True
     TRIALS_SAMPLING_MODE = "inv_sqrt_vol"
     TRIALS_BLOB_WEIGHT = 0.5
+
+
+class nnUNetTrainer_TriALS_InstVolRaw_250ep(_TriALSBaseTrainer):
+    """Raw HU CT (1-ch CTNormalization) + volume-weighted instance sampling + soft Blob Loss."""
+
+    TRIALS_NUM_EPOCHS = 250
+    TRIALS_SAMPLING_MODE = "inv_sqrt_vol"
+    TRIALS_BLOB_WEIGHT = 0.25
+
+
+class nnUNetTrainer_TriALS_InstVolRaw_500ep(_TriALSBaseTrainer):
+    TRIALS_NUM_EPOCHS = 500
+    TRIALS_SAMPLING_MODE = "inv_sqrt_vol"
+    TRIALS_BLOB_WEIGHT = 0.25
 
 
 class nnUNetTrainer_TriALS_InstVolBlob_FT250ep(_TriALSBaseTrainer):

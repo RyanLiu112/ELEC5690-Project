@@ -83,6 +83,87 @@
       "trainer": "nnUNetTrainer_TriALS_InstVolBlob_500ep",
       "postprocess": "hysteresis_nested_cv"
     },
+    "M3_light": {
+      "description": "M2b + softer Blob Loss (blob_weight=0.25) for precision-recall balance",
+      "dataset_id": 502,
+      "dataset_name": "Dataset502_TriALS_Venous_MW",
+      "plans": "nnUNetResEncUNetMPlans",
+      "config": "3d_fullres",
+      "trainer": "nnUNetTrainer_TriALS_InstVolBlobLight_250ep",
+      "postprocess": "argmax"
+    },
+    "M3_strong": {
+      "description": "M2b + stronger Blob Loss (0.70) + oversample_fg=0.50 for small-lesion recall",
+      "dataset_id": 502,
+      "dataset_name": "Dataset502_TriALS_Venous_MW",
+      "plans": "nnUNetResEncUNetMPlans",
+      "config": "3d_fullres",
+      "trainer": "nnUNetTrainer_TriALS_InstVolBlobStrong_250ep",
+      "postprocess": "argmax"
+    },
+    "M3_raw": {
+      "description": "Raw HU CT (Dataset501) + inv-sqrt instance sampling + soft Blob Loss (0.25)",
+      "dataset_id": 501,
+      "dataset_name": "Dataset501_TriALS_Venous",
+      "plans": "nnUNetResEncUNetMPlans",
+      "config": "3d_fullres",
+      "trainer": "nnUNetTrainer_TriALS_InstVolRaw_250ep",
+      "postprocess": "argmax"
+    },
+    "B2_ResEncL": {
+      "description": "Large-context ResEnc-L backbone on raw HU CT (Dataset501, 250ep)",
+      "dataset_id": 501,
+      "dataset_name": "Dataset501_TriALS_Venous",
+      "plans": "nnUNetResEncUNetLPlans",
+      "config": "3d_fullres",
+      "trainer": "nnUNetTrainer_TriALS_250ep",
+      "postprocess": "argmax"
+    },
+    "M5_ResEncL": {
+      "description": "Large-context ResEnc-L backbone + Multi-Window + OODAug + InstVol + soft Blob (0.25)",
+      "dataset_id": 502,
+      "dataset_name": "Dataset502_TriALS_Venous_MW",
+      "plans": "nnUNetResEncUNetLPlans",
+      "config": "3d_fullres",
+      "trainer": "nnUNetTrainer_TriALS_InstVolBlobLight_250ep",
+      "postprocess": "argmax"
+    },
+    "M1_500ep": {
+      "description": "500ep M1 (Multi-Window + OODAug)",
+      "dataset_id": 502,
+      "dataset_name": "Dataset502_TriALS_Venous_MW",
+      "plans": "nnUNetResEncUNetMPlans",
+      "config": "3d_fullres",
+      "trainer": "nnUNetTrainer_TriALS_OODAug_500ep",
+      "postprocess": "hysteresis_nested_cv"
+    },
+    "M2b_500ep": {
+      "description": "500ep M2b (Multi-Window + OODAug + inv-sqrt instance sampling)",
+      "dataset_id": 502,
+      "dataset_name": "Dataset502_TriALS_Venous_MW",
+      "plans": "nnUNetResEncUNetMPlans",
+      "config": "3d_fullres",
+      "trainer": "nnUNetTrainer_TriALS_InstVol_500ep",
+      "postprocess": "hysteresis_nested_cv"
+    },
+    "M4_light": {
+      "description": "500ep M3_light (soft Blob 0.25) + Nested-CV Hysteresis",
+      "dataset_id": 502,
+      "dataset_name": "Dataset502_TriALS_Venous_MW",
+      "plans": "nnUNetResEncUNetMPlans",
+      "config": "3d_fullres",
+      "trainer": "nnUNetTrainer_TriALS_InstVolBlobLight_500ep",
+      "postprocess": "hysteresis_nested_cv"
+    },
+    "M4_raw": {
+      "description": "500ep Raw HU CT + inv-sqrt instance sampling + soft Blob (0.25) + Nested-CV Hysteresis",
+      "dataset_id": 501,
+      "dataset_name": "Dataset501_TriALS_Venous",
+      "plans": "nnUNetResEncUNetMPlans",
+      "config": "3d_fullres",
+      "trainer": "nnUNetTrainer_TriALS_InstVolRaw_500ep",
+      "postprocess": "hysteresis_nested_cv"
+    },
     "TB1_LiverSDM": {
       "description": "[Track B, pending TA approval] M4 + Stage-1 TotalSegmentator Liver-ROI & Signed Distance Map (AGC, ICLR 2026)",
       "dataset_id": 503,
