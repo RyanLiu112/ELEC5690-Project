@@ -151,6 +151,7 @@ class BlobDiceCELoss(nn.Module):
         return torch.stack(instance_losses).mean()
 
     def forward(self, logits: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
+        logits = logits.float()
         if target.ndim == logits.ndim:
             target = target[:, 0]
         valid_mask = (

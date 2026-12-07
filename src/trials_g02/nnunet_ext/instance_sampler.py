@@ -40,10 +40,20 @@ def extract_lesion_instances(
     if seg_zyx.ndim == 4:
         seg_zyx = seg_zyx[0]
     fg = seg_zyx == fg_label
-    if not np.any(fg):
+    z_any = np.any(fg, axis=(1, 2))
+    if not np.any(z_any):
         return []
+    z0, z1 = int(np.argmax(z_any)), int(len(z_any) - np.argmax(z_any[::-1]))
+    fg_z = fg[z0:z1]
+    y_any = np.any(fg_z, axis=(0, 2))
+    y0, y1 = int(np.argmax(y_any)), int(len(y_any) - np.argmax(y_any[::-1]))
+    fg_zy = fg_z[:, y0:y1]
+    x_any = np.any(fg_zy, axis=(0, 1))
+    x0, x1 = int(np.argmax(x_any)), int(len(x_any) - np.argmax(x_any[::-1]))
+    fg_crop = fg_zy[:, :, x0:x1]
+    crop_offset = np.array([z0, y0, x0], dtype=np.int32)
 
-    comp, n_comp = cc_label(fg)
+    comp, n_comp = cc_label(fg_crop)
     if n_comp == 0:
         return []
 
@@ -59,7 +69,7 @@ def extract_lesion_instances(
         n_vox = int(len(local_coords))
         if n_vox == 0:
             continue
-        offset = np.array([slc[0].start, slc[1].start, slc[2].start], dtype=np.int32)
+        offset = crop_offset + np.array([slc[0].start, slc[1].start, slc[2].start], dtype=np.int32)
         coords = local_coords.astype(np.int32) + offset
         if n_vox > max_coords_per_instance:
             idx = rng.choice(n_vox, size=max_coords_per_instance, replace=False)

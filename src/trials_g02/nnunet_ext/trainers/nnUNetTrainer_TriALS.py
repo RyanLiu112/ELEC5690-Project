@@ -41,8 +41,15 @@ class _TriALSBaseTrainer(nnUNetTrainer):  # type: ignore[misc, valid-type]
     TRIALS_V_MEDIAN_MM3: float = 1532.0  # Empirical median lesion volume (1532.17 mm^3) from 80-case TriALS audit
     TRIALS_CT_CHANNELS: int = 3  # Only augment CT channels (protects optional Ch3 Liver SDM)
 
-    def __init__(self, plans: dict, configuration: str, fold: int, dataset_json: dict, *args, **kwargs):
-        super().__init__(plans, configuration, fold, dataset_json, *args, **kwargs)
+    def __init__(
+        self,
+        plans: dict,
+        configuration: str,
+        fold: int,
+        dataset_json: dict,
+        device: torch.device = torch.device("cuda"),
+    ):
+        super().__init__(plans, configuration, fold, dataset_json, device)
         self.num_epochs = self.TRIALS_NUM_EPOCHS
         self.initial_lr = self.TRIALS_INITIAL_LR
 

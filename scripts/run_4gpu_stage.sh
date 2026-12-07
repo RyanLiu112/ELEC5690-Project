@@ -62,7 +62,7 @@ run_prep() {
 
 smoke_test_trainers() {
   echo "========== [SMOKE] Instantiating M3 trainer & testing 1 train+val batch on GPU 0 =========="
-  CUDA_VISIBLE_DEVICES=0 nnUNet_compile=false nnUNet_n_proc_DA=2 python -c "
+  CUDA_VISIBLE_DEVICES=0 nnUNet_compile=false nnUNet_n_proc_DA=0 python -c "
 import os, torch
 from pathlib import Path
 from batchgenerators.utilities.file_and_folder_operations import load_json
@@ -79,14 +79,15 @@ dl_tr, dl_val = tr.get_dataloaders()
 tr.network.train()
 batch = next(dl_tr)
 out = tr.train_step(batch)
-print('M3 train_step loss:', float(out['loss']), flush=True)
+for _ in range(3):
+    _ = next(dl_tr)
+inst_cnt = getattr(dl_tr.data_loader, 'instance_sampled_count', -1)
+print('M3 train_step loss:', float(out['loss']), '| instance_sampled_count (after 5 batches):', inst_cnt, flush=True)
+assert inst_cnt > 0, f'InstanceAwareNNUNetDataLoader did NOT fire! count={inst_cnt}'
 tr.network.eval()
 val_batch = next(dl_val)
 vout = tr.validation_step(val_batch)
 print('M3 validation_step loss:', float(vout['loss']), flush=True)
-for g in (dl_tr, dl_val):
-    if hasattr(g, '_finish'):
-        g._finish()
 print('[SMOKE OK] Full M3 (OOD aug + inv_sqrt_vol instance sampling + ROI Blob Loss + ResEnc-M) passed on B40!', flush=True)
 "
 }
