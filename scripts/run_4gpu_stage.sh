@@ -215,6 +215,24 @@ case "$STAGE" in
   summarize)
     python "$REPO_ROOT/scripts/summarize_results.py" --work-dir "$TRIALS_WORK_DIR"
     ;;
+  eval_completed)
+    bash "$REPO_ROOT/scripts/eval_completed.sh"
+    ;;
+  prep_resencl)
+    ncpu="$(nproc)"
+    np_r=$(( ncpu > 16 ? 16 : ncpu ))
+    np_m=$(( ncpu > 12 ? 12 : ncpu ))
+    if [[ ! -f "$nnUNet_preprocessed/Dataset501_TriALS_Venous/.done_nnUNetResEncUNetLPlans" ]]; then
+      nnUNetv2_plan_and_preprocess -d 501 -c 3d_fullres -np "$np_r" -pl nnUNetPlannerResEncL
+      touch "$nnUNet_preprocessed/Dataset501_TriALS_Venous/.done_nnUNetResEncUNetLPlans"
+    fi
+    if [[ ! -f "$nnUNet_preprocessed/Dataset502_TriALS_Venous_MW/.done_nnUNetResEncUNetLPlans" ]]; then
+      nnUNetv2_plan_and_preprocess -d 502 -c 3d_fullres -np "$np_m" -pl nnUNetPlannerResEncL
+      touch "$nnUNet_preprocessed/Dataset502_TriALS_Venous_MW/.done_nnUNetResEncUNetLPlans"
+    fi
+    cp -f "$REPO_ROOT/artifacts/splits_5fold.json" "$nnUNet_preprocessed/Dataset501_TriALS_Venous/splits_final.json"
+    cp -f "$REPO_ROOT/artifacts/splits_5fold.json" "$nnUNet_preprocessed/Dataset502_TriALS_Venous_MW/splits_final.json"
+    ;;
   custom)
     run_parallel_4gpu "custom" "$@"
     ;;

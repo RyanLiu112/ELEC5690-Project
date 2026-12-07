@@ -109,8 +109,26 @@ def run_official_eval(
     if not script_path.exists():
         raise FileNotFoundError(f"Official evaluate.py not found at {script_path}")
 
+    # Compatibility shim allowing unmodified official `vendor/trials_eval/evaluate.py`
+    # (which calls legacy `scipy.array` in `helpers/surface.py` and `scipy.ndimage.measurements`)
+    # to run cleanly on modern SciPy (1.14.1+ / 1.15+) without altering a single byte of official code.
+    shim = (
+        "import runpy, sys, numpy as np, scipy, scipy.ndimage as _ndi; "
+        "scipy.array = getattr(scipy, 'array', np.array); "
+        "scipy.asarray = getattr(scipy, 'asarray', np.asarray); "
+        "scipy.zeros = getattr(scipy, 'zeros', np.zeros); "
+        "scipy.ones = getattr(scipy, 'ones', np.ones); "
+        "sys.modules.setdefault('scipy.ndimage.measurements', _ndi); "
+        "sys.modules.setdefault('scipy.ndimage.morphology', _ndi); "
+        "sys.path.insert(0, sys.argv[1]); "
+        "sys.argv = sys.argv[2:]; "
+        "runpy.run_path(sys.argv[0], run_name='__main__')"
+    )
     cmd = [
         sys.executable,
+        "-c",
+        shim,
+        str(script_path.parent),
         str(script_path),
         str(ids_csv),
         str(pred_dir),

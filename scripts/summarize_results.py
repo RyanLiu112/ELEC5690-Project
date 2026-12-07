@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 from typing import Any, Dict, List
 
-from trials_g02.eval.official_eval import RANKED_METRICS, parse_official_metrics_csv, rank_methods
+from trials_g02.eval.official_eval import RANKED_METRICS, compute_course_ranks, parse_official_metrics_csv
 
 
 def _collect_group(base_dir: Path) -> Dict[str, Dict[str, float]]:
@@ -27,7 +27,7 @@ def _collect_group(base_dir: Path) -> Dict[str, Dict[str, float]]:
 def _format_table(title: str, methods: Dict[str, Dict[str, float]]) -> str:
     if not methods:
         return f"## {title}\n\n_No completed evaluations yet._\n"
-    ranked = rank_methods(methods)
+    ranked = compute_course_ranks(methods)
     cols = [
         ("lesion_dice_per_case", "Dice/case"),
         ("lesion_dice", "LesionDice"),
