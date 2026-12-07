@@ -76,7 +76,7 @@ def _exact_detect_lesions_fallback(
         g_ids = g_ids[1:]
 
     keep_p = np.isin(prediction_mask, p_ids)
-    bbox = find_objects(np.logical_or(reference_mask > 0, keep_p))[0]
+    bbox = find_objects(np.logical_or(reference_mask > 0, keep_p).astype(np.uint8))[0]
     r = reference_mask[bbox]
     p = prediction_mask[bbox]
     d = detected_mask[bbox]
