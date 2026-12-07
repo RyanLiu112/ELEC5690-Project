@@ -104,7 +104,8 @@ def main() -> None:
             am = cd.get("argmax_fast_metrics") or {}
             cal_lines.append(
                 f"- **`{label}`**: best_cfg=`seed={dc.get('tau_seed')}, grow={dc.get('tau_grow')}, "
-                f"min_vol={dc.get('min_volume_mm3')}, min_z={dc.get('min_z_span')}` | "
+                f"min_vol={dc.get('min_volume_mm3')}, min_z={dc.get('min_z_span')}, "
+                f"rescue={dc.get('high_conf_rescue')}, close={dc.get('close_iters', 0)}` | "
                 f"nested_oof: Dice/c={nm.get('lesion_dice_per_case', 0):.4f}, "
                 f"LDice={nm.get('lesion_dice', 0):.4f}, P.5={nm.get('lesion_precision', 0):.4f}, "
                 f"P0={nm.get('lesion_precision_greater_zero', 0):.4f}, R.5={nm.get('lesion_recall', 0):.4f}, "
@@ -133,6 +134,30 @@ def main() -> None:
             emp_lines.append(f"- `{label}`: " + ", ".join(hits))
     if emp_lines:
         sections.append("## Empty Venous-Phase Case Specificity (1.0 = zero FP)\n\n" + "\n".join(emp_lines) + "\n")
+
+    fp_lines: List[str] = []
+    for fjson in sorted(args.work_dir.rglob("*fp_analysis.json")):
+        rel = fjson.relative_to(args.work_dir)
+        label = str(rel).replace("/fp_analysis.json", "").replace("_fp_analysis.json", "")
+        try:
+            fd = json.loads(fjson.read_text(encoding="utf-8"))
+            ov = fd.get("overall", {})
+            fp_lines.append(
+                f"- **`{label}`**: TP.5={ov.get('n_TP_gt05')} | bdr(0-.5)={ov.get('n_borderline_0_05')} | "
+                f"FP0={ov.get('n_FP_zero_overlap')} (med_vol={ov.get('fp_median_vol_mm3')}mm³, "
+                f"med_peak={ov.get('fp_median_peak_prob')}) | "
+                f"vol={ov.get('fp_vol_buckets')} | z={ov.get('fp_z_span')} | "
+                f"peak={ov.get('fp_peak_prob')} | dist={ov.get('fp_dist_to_gt')}"
+            )
+            for cname, cov in fd.get("by_center", {}).items():
+                fp_lines.append(
+                    f"  - `{cname}`: TP.5={cov.get('n_TP_gt05')}, bdr={cov.get('n_borderline_0_05')}, "
+                    f"FP0={cov.get('n_FP_zero_overlap')} | vol={cov.get('fp_vol_buckets')} | dist={cov.get('fp_dist_to_gt')}"
+                )
+        except Exception as exc:
+            fp_lines.append(f"- `{label}`: parse error: {exc}")
+    if fp_lines:
+        sections.append("## False-Positive Component Anatomy (Raw prob >= 0.50)\n\n" + "\n".join(fp_lines) + "\n")
 
     report = "\n".join(sections)
     print(report)

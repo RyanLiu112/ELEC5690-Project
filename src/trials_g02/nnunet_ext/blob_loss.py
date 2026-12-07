@@ -58,6 +58,7 @@ class BlobDiceCELoss(nn.Module):
         min_spatial_size_for_blob: int = 32,
         min_instance_voxels: int = 8,
         max_instances_per_sample: int = 16,
+        additive_blob: bool = False,
     ) -> None:
         super().__init__()
         if not 0.0 <= blob_weight <= 1.0:
@@ -72,6 +73,7 @@ class BlobDiceCELoss(nn.Module):
         self.min_spatial_size_for_blob = min_spatial_size_for_blob
         self.min_instance_voxels = min_instance_voxels
         self.max_instances_per_sample = max_instances_per_sample
+        self.additive_blob = additive_blob
 
     def _global_loss(
         self,
@@ -167,4 +169,6 @@ class BlobDiceCELoss(nn.Module):
         blob_l = self._instance_blob_loss(logits, target, valid_mask)
         if blob_l is None:
             return global_l
+        if self.additive_blob:
+            return global_l + self.blob_weight * blob_l
         return (1.0 - self.blob_weight) * global_l + self.blob_weight * blob_l

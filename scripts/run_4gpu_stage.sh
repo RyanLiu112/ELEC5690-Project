@@ -195,6 +195,20 @@ case "$STAGE" in
       "bash '$REPO_ROOT/scripts/06_run_loco_ood.sh' B1" \
       "bash '$REPO_ROOT/scripts/06_run_loco_ood.sh' M3"
     ;;
+  wave3)
+    run_parallel_4gpu "wave3_resencl_and_blob" \
+      "bash '$REPO_ROOT/scripts/03_run_ablation.sh' M5_ResEncL_add" \
+      "bash '$REPO_ROOT/scripts/03_run_ablation.sh' M5_ResEncL_raw" \
+      "bash '$REPO_ROOT/scripts/03_run_ablation.sh' B2_ResEncL" \
+      "bash '$REPO_ROOT/scripts/03_run_ablation.sh' M3_add"
+    ;;
+  wave3_light)
+    run_parallel_4gpu "wave3_light_and_resencl" \
+      "bash '$REPO_ROOT/scripts/03_run_ablation.sh' M5_ResEncL_add" \
+      "bash '$REPO_ROOT/scripts/03_run_ablation.sh' B2_ResEncL" \
+      "bash '$REPO_ROOT/scripts/03_run_ablation.sh' M3_light" \
+      "bash '$REPO_ROOT/scripts/03_run_ablation.sh' M3_raw"
+    ;;
   ablation_all)
     verify_env_and_trainers
     run_prep

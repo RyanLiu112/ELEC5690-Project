@@ -41,17 +41,35 @@ print(d['dataset_name'], d['plans'], d['config'], d['trainer'])
       --gt-dir "$nnUNet_raw/$ds_name/labelsTr" \
       --out-dir "$out_base/diagnostics"
   fi
-  if [[ ! -f "$out_base/hysteresis_innercv/nested_oof_official_metrics/metrics.csv" ]]; then
+  if [[ ! -f "$out_base/hysteresis_v2_innercv/nested_oof_official_metrics/metrics.csv" ]]; then
     if ls "$val_dir"/*.npz >/dev/null 2>&1; then
-      echo "[Eval] Inner 4-fold CV 3D Hysteresis calibration: $exp (Fold 0)..."
+      echo "[Eval] Inner 4-fold CV 3D Hysteresis v2 calibration: $exp (Fold 0)..."
       python -m trials_g02.postprocess.calibrate \
         --splits "$REPO_ROOT/artifacts/splits_5fold.json" \
         --fold 0 \
         --inner-k 4 \
+        --grid-preset v2 \
         --workers 4 \
         --prob-dir "$val_dir" \
         --gt-dir "$nnUNet_raw/$ds_name/labelsTr" \
-        --out-dir "$out_base/hysteresis_innercv"
+        --out-dir "$out_base/hysteresis_v2_innercv"
+      python -m trials_g02.eval.diagnostics \
+        --splits-json "$REPO_ROOT/artifacts/splits_5fold.json" \
+        --fold 0 \
+        --pred-dir "$out_base/hysteresis_v2_innercv/nested_oof_predictions" \
+        --gt-dir "$nnUNet_raw/$ds_name/labelsTr" \
+        --out-dir "$out_base/diagnostics_hyst_v2" || true
+    fi
+  fi
+  if [[ ! -f "$out_base/fp_analysis.json" ]]; then
+    if ls "$val_dir"/*.npz >/dev/null 2>&1; then
+      echo "[Eval] FP anatomy analysis: $exp (Fold 0)..."
+      python "$REPO_ROOT/scripts/analyze_fps.py" \
+        --splits-json "$REPO_ROOT/artifacts/splits_5fold.json" \
+        --fold 0 \
+        --prob-dir "$val_dir" \
+        --gt-dir "$nnUNet_raw/$ds_name/labelsTr" \
+        --out "$out_base/fp_analysis.json" || true
     fi
   fi
 }
@@ -88,11 +106,21 @@ print(d['dataset_name'], d['plans'], d['config'], d['trainer'])
       --gt-dir "$nnUNet_raw/$ds_name/labelsTr" \
       --out-dir "$TRIALS_WORK_DIR/eval_loco/${exp}_diag"
   fi
+  if [[ ! -f "$TRIALS_WORK_DIR/eval_loco/${exp}_fp_analysis.json" ]]; then
+    if ls "$val_dir"/*.npz >/dev/null 2>&1; then
+      python "$REPO_ROOT/scripts/analyze_fps.py" \
+        --splits-json "$REPO_ROOT/artifacts/splits_loco_egypt2china.json" \
+        --fold 0 \
+        --prob-dir "$val_dir" \
+        --gt-dir "$nnUNet_raw/$ds_name/labelsTr" \
+        --out "$TRIALS_WORK_DIR/eval_loco/${exp}_fp_analysis.json" || true
+    fi
+  fi
 }
 
 echo "========== [EVAL ALL COMPLETED MODELS IN PARALLEL (up to 6 workers)] =========="
 pids=()
-for exp in B0 B1 M1 M2a M2b M3 M3_light M3_strong M3_raw B2_ResEncL M5_ResEncL; do
+for exp in B0 B1 M1 M2a M2b M3 M3_light M3_strong M3_add M3_raw M3_raw_add B2_ResEncL M5_ResEncL M5_ResEncL_add M5_ResEncL_b05 M5_ResEncL_raw; do
   eval_one_fold0 "$exp" &
   pids+=("$!")
   if (( ${#pids[@]} >= 6 )); then
@@ -100,7 +128,7 @@ for exp in B0 B1 M1 M2a M2b M3 M3_light M3_strong M3_raw B2_ResEncL M5_ResEncL; 
     pids=("${pids[@]:1}")
   fi
 done
-for exp in B1 M3 M2a M2b M3_light; do
+for exp in B1 M3 M2a M2b M3_light M3_add M5_ResEncL_add; do
   eval_one_loco "$exp" &
   pids+=("$!")
 done
@@ -153,15 +181,48 @@ run_ens() {
       --gt-dir "$GT501" \
       --out-dir "$out" \
       --calibrate \
-      --workers 8 || true
+      --grid-preset v2 \
+      --workers 4 || true
+  elif [[ ! -f "$out/calibrated_v2/nested_oof_official_metrics/metrics.csv" && -d "$out/probs_fused" ]]; then
+    echo "[Ensemble $name] Running Hysteresis v2 calibration on existing fused probs..."
+    python -m trials_g02.postprocess.calibrate \
+      --splits "$REPO_ROOT/artifacts/splits_5fold.json" \
+      --fold 0 \
+      --inner-k 4 \
+      --grid-preset v2 \
+      --workers 4 \
+      --prob-dir "$out/probs_fused" \
+      --gt-dir "$GT501" \
+      --out-dir "$out/calibrated_v2" || true
   fi
 }
 
-run_ens "B1_M2a" B1 M2a
-run_ens "B1_M2b" B1 M2b
-run_ens "B1_M3" B1 M3
-run_ens "B1_M2a_M3" B1 M2a M3
-run_ens "B0_B1_M2a_M2b_M3" B0 B1 M2a M2b M3
+epids=()
+launch_ens() {
+  run_ens "$@" &
+  epids+=("$!")
+  if (( ${#epids[@]} >= 4 )); then
+    wait "${epids[0]}" || true
+    epids=("${epids[@]:1}")
+  fi
+}
+
+launch_ens "B1_M2a" B1 M2a
+launch_ens "B1_M2b" B1 M2b
+launch_ens "B1_M3" B1 M3
+launch_ens "B1_M2a_M3" B1 M2a M3
+launch_ens "B0_B1_M2a_M2b_M3" B0 B1 M2a M2b M3
+launch_ens "M3_M5Ladd" M3 M5_ResEncL_add
+launch_ens "B2L_M5Ladd" B2_ResEncL M5_ResEncL_add
+launch_ens "B2L_M3_M5Ladd" B2_ResEncL M3 M5_ResEncL_add
+launch_ens "M5Lraw_M5Ladd" M5_ResEncL_raw M5_ResEncL_add
+launch_ens "M3_M3add_M5Ladd_M5Lraw" M3 M3_add M5_ResEncL_add M5_ResEncL_raw
+launch_ens "B1_M3_M3light_M3raw" B1 M3 M3_light M3_raw
+launch_ens "B2L_M5L_M3_M3raw" B2_ResEncL M5_ResEncL M3 M3_raw
+launch_ens "M3_M3add_B2L_M5Ladd" M3 M3_add B2_ResEncL M5_ResEncL_add
+for pid in "${epids[@]}"; do
+  wait "$pid" || true
+done
 
 echo "========== [FULL RANKED SUMMARY] =========="
 python "$REPO_ROOT/scripts/summarize_results.py" --work-dir "$TRIALS_WORK_DIR"

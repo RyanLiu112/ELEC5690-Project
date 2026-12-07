@@ -29,6 +29,7 @@ def main() -> None:
     parser.add_argument("--gt-dir", type=Path, required=True)
     parser.add_argument("--out-dir", type=Path, required=True)
     parser.add_argument("--calibrate", action="store_true", help="Also run leak-free Nested-CV 3D hysteresis.")
+    parser.add_argument("--grid-preset", type=str, default="v2", choices=["v1", "v2", "v2_rich"])
     parser.add_argument("--workers", type=int, default=8)
     parser.add_argument("--save-probs", action="store_true", help="Persist fused foreground .npz maps.")
     args = parser.parse_args()
@@ -84,21 +85,23 @@ def main() -> None:
     print("[Ensemble argmax diagnostics]", json.dumps(diag, indent=2), flush=True)
 
     if args.calibrate:
+        cal_dir = args.out_dir / (f"calibrated_{args.grid_preset}" if args.grid_preset != "v1" else "calibrated")
         cal = nested_cv_calibrate(
             splits_path=args.splits_json,
             prob_dir=prob_out,
             gt_dir=args.gt_dir,
-            out_dir=args.out_dir / "calibrated",
+            out_dir=cal_dir,
             workers=args.workers,
             single_fold=args.fold,
+            grid_preset=args.grid_preset,
         )
         run_diagnostics(
             case_ids,
-            args.out_dir / "calibrated" / "nested_oof_predictions",
+            cal_dir / "nested_oof_predictions",
             args.gt_dir,
-            args.out_dir / "diagnostics_calibrated",
+            args.out_dir / f"diagnostics_calibrated_{args.grid_preset}",
         )
-        print("[Ensemble calibrated nested OOF]", json.dumps(cal["nested_cv_oof_metrics"], indent=2), flush=True)
+        print(f"[Ensemble calibrated ({args.grid_preset}) nested OOF]", json.dumps(cal["nested_cv_oof_metrics"], indent=2), flush=True)
 
 
 if __name__ == "__main__":

@@ -57,6 +57,18 @@ class TestBlobLossAndOODAug(unittest.TestCase):
         loss.backward()
         self.assertTrue(torch.isfinite(logits.grad).all())
 
+    def test_additive_blob_preserves_full_global_background_gradient(self) -> None:
+        torch.manual_seed(0)
+        logits = torch.randn((2, 2, 32, 32, 32))
+        target = torch.zeros((2, 1, 32, 32, 32), dtype=torch.long)
+        target[1, 0, 12:16, 12:16, 12:16] = 1  # batch 0 is pure negative CT patch, batch 1 has lesion
+
+        g_only = BlobDiceCELoss(blob_weight=0.0)(logits, target)
+        conv = BlobDiceCELoss(blob_weight=0.5, additive_blob=False)(logits, target)
+        add = BlobDiceCELoss(blob_weight=0.5, additive_blob=True)(logits, target)
+        # convex = 0.5*g + 0.5*b => 0.5*b = conv - 0.5*g => add = g + 0.5*b = conv + 0.5*g
+        self.assertTrue(torch.allclose(add, conv + 0.5 * g_only, atol=1e-5))
+
     def test_ood_transform_preserves_optional_sdm_channel(self) -> None:
         # 4 channels: 3 CT windows + 1 Liver SDM channel (index 3)
         img = torch.rand((4, 16, 16, 16), dtype=torch.float32)

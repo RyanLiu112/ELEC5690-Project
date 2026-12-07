@@ -26,7 +26,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import nibabel as nib
 import numpy as np
-from scipy.ndimage import find_objects, label as cc_label
+from scipy.ndimage import binary_closing, binary_fill_holes, find_objects, label as cc_label
 
 from trials_g02.eval.official_eval import RANKED_METRICS, run_official_eval
 from trials_g02.postprocess.hysteresis import HysteresisConfig, hysteresis_postprocess
@@ -217,6 +217,118 @@ def _score_case_mask_fast(
     }
 
 
+def _evaluate_crop_all_configs_exact(
+    p_crop: np.ndarray,
+    g_crop: np.ndarray,
+    spacing: Tuple[float, float, float],
+    grid_dicts: List[Dict[str, Any]],
+    detect_fn,
+    l_crop: Optional[np.ndarray] = None,
+    z_axis: int = 2,
+) -> List[Dict[str, Any]]:
+    """Evaluate all HysteresisConfigs on a tight union crop via exact component-set memoization.
+
+    Groups configs by `(tau_grow, close_iters, fill_holes)` so `binary_closing` and `cc_label`
+    run ONLY ONCE per unique grow mask, and `_score_case_mask_fast` runs ONLY ONCE per unique
+    retained component set (`frozenset` of component IDs). Bit-for-bit identical to calling
+    `hysteresis_postprocess` + `_score_case_mask_fast` for every config (~20-40x faster!).
+    """
+    gt_labeled, num_ref = cc_label(g_crop)
+    gt_labeled = gt_labeled.astype(np.int16, copy=False)
+    gt_vox = int(np.count_nonzero(g_crop))
+    vox_vol = float(spacing[0] * spacing[1] * spacing[2])
+
+    empty_stat = _score_case_mask_fast(
+        np.zeros(g_crop.shape, dtype=np.uint8), gt_labeled, int(num_ref), gt_vox, detect_fn
+    )
+
+    groups: Dict[Tuple[float, int, bool], List[Tuple[int, HysteresisConfig]]] = {}
+    for idx, cd in enumerate(grid_dicts):
+        cfg = HysteresisConfig(**cd)
+        key = (float(cfg.tau_grow), int(cfg.close_iters), bool(cfg.fill_holes))
+        groups.setdefault(key, []).append((idx, cfg))
+
+    liver_active = l_crop is not None and bool(np.any(l_crop > 0))
+    stats_out: List[Optional[Dict[str, Any]]] = [None] * len(grid_dicts)
+
+    for (tau_grow, close_iters, fill_holes), items in groups.items():
+        grow_mask = p_crop >= tau_grow
+        if not np.any(grow_mask):
+            for idx, _ in items:
+                stats_out[idx] = empty_stat
+            continue
+
+        if liver_active:
+            from trials_g02.data.liver_roi import gate_predictions_by_liver
+
+            grow_mask = gate_predictions_by_liver(
+                grow_mask.astype(np.uint8), l_crop, spacing=spacing, dilate_mm=8.0
+            ).astype(bool)
+            if not np.any(grow_mask):
+                for idx, _ in items:
+                    stats_out[idx] = empty_stat
+                continue
+
+        if close_iters > 0:
+            grow_mask = binary_closing(grow_mask, iterations=close_iters)
+            if not np.any(grow_mask):
+                for idx, _ in items:
+                    stats_out[idx] = empty_stat
+                continue
+
+        comp, n_comp = cc_label(grow_mask)
+        if n_comp == 0:
+            for idx, _ in items:
+                stats_out[idx] = empty_stat
+            continue
+
+        slices = find_objects(comp)
+        comp_meta: List[Tuple[int, Tuple[slice, slice, slice], np.ndarray, float, float, float, int, np.ndarray]] = []
+        for cid, slc in enumerate(slices, start=1):
+            if slc is None:
+                continue
+            sub_mask = comp[slc] == cid
+            sub_probs = p_crop[slc][sub_mask]
+            peak_prob = float(sub_probs.max())
+            mean_prob = float(sub_probs.mean())
+            vol_mm3 = int(np.count_nonzero(sub_mask)) * vox_vol
+            z_span = int(slc[z_axis].stop - slc[z_axis].start)
+            sorted_probs = np.sort(sub_probs)  # ascending for O(log V) seed-voxel count via searchsorted
+            filled = binary_fill_holes(sub_mask) if (fill_holes and sub_mask.size > 8) else sub_mask
+            comp_meta.append((cid, slc, filled, peak_prob, mean_prob, vol_mm3, z_span, sorted_probs))
+
+        memo: Dict[Tuple[int, ...], Dict[str, Any]] = {(): empty_stat}
+        for idx, cfg in items:
+            kept: List[int] = []
+            for m_i, (cid, _slc, _filled, peak_p, mean_p, vol_mm3, z_span, s_probs) in enumerate(comp_meta):
+                if peak_p < cfg.tau_seed:
+                    continue
+                if cfg.min_seed_voxels > 1:
+                    n_seed = int(s_probs.size - np.searchsorted(s_probs, cfg.tau_seed, side="left"))
+                    if n_seed < cfg.min_seed_voxels:
+                        continue
+                if cfg.min_mean_prob > 0.0 and mean_p < cfg.min_mean_prob:
+                    continue
+                if peak_p < cfg.high_conf_rescue:
+                    if z_span < cfg.min_z_span:
+                        continue
+                    if vol_mm3 < cfg.min_volume_mm3:
+                        continue
+                kept.append(m_i)
+            k_key = tuple(kept)
+            res = memo.get(k_key)
+            if res is None:
+                pred_crop = np.zeros(g_crop.shape, dtype=np.uint8)
+                for m_i in kept:
+                    _, slc, filled, *_ = comp_meta[m_i]
+                    pred_crop[slc][filled] = 1
+                res = _score_case_mask_fast(pred_crop, gt_labeled, int(num_ref), gt_vox, detect_fn)
+                memo[k_key] = res
+            stats_out[idx] = res
+
+    return [s if s is not None else empty_stat for s in stats_out]
+
+
 def _evaluate_one_case_all_configs(
     cid: str,
     prob_dir: Path,
@@ -240,6 +352,8 @@ def _evaluate_one_case_all_configs(
         liver_mask = np.asarray(nib.load(str(liver_dir / f"{cid}.nii.gz")).dataobj)
 
     min_tg = min(float(c["tau_grow"]) for c in grid_dicts)
+    max_close = max(int(c.get("close_iters", 0)) for c in grid_dicts)
+    pad = max(1, max_close + 1)
     support = gt_bin | (probs >= min_tg)
     if not np.any(support):
         empty_stat = {
@@ -250,34 +364,33 @@ def _evaluate_one_case_all_configs(
         }
         return cid, [empty_stat] * len(grid_dicts)
 
-    # Tight union bbox with 1-voxel margin so 6-connected components & z-spans are 100% invariant
+    # Tight union bbox with margin so 6-connected components, z-spans, and binary_closing are 100% invariant
     x_any = np.any(support, axis=(1, 2))
-    x0 = max(0, int(np.argmax(x_any)) - 1)
-    x1 = min(support.shape[0], int(len(x_any) - np.argmax(x_any[::-1])) + 1)
+    x0 = max(0, int(np.argmax(x_any)) - pad)
+    x1 = min(support.shape[0], int(len(x_any) - np.argmax(x_any[::-1])) + pad)
     sx = support[x0:x1]
     y_any = np.any(sx, axis=(0, 2))
-    y0 = max(0, int(np.argmax(y_any)) - 1)
-    y1 = min(support.shape[1], int(len(y_any) - np.argmax(y_any[::-1])) + 1)
+    y0 = max(0, int(np.argmax(y_any)) - pad)
+    y1 = min(support.shape[1], int(len(y_any) - np.argmax(y_any[::-1])) + pad)
     sxy = sx[:, y0:y1]
     z_any = np.any(sxy, axis=(0, 1))
-    z0 = max(0, int(np.argmax(z_any)) - 1)
-    z1 = min(support.shape[2], int(len(z_any) - np.argmax(z_any[::-1])) + 1)
+    z0 = max(0, int(np.argmax(z_any)) - pad)
+    z1 = min(support.shape[2], int(len(z_any) - np.argmax(z_any[::-1])) + pad)
     slc = (slice(x0, x1), slice(y0, y1), slice(z0, z1))
 
     p_crop = np.ascontiguousarray(probs[slc])
     g_crop = np.ascontiguousarray(gt_bin[slc])
     l_crop = np.ascontiguousarray(liver_mask[slc]) if liver_mask is not None else None
 
-    gt_labeled, num_ref = cc_label(g_crop)
-    gt_labeled = gt_labeled.astype(np.int16, copy=False)
-    gt_vox = int(np.count_nonzero(g_crop))
-
-    # Cache raw (tau_grow, tau_seed) grown masks? hysteresis_postprocess on tight crop is already ~2-5ms!
-    stats_list: List[Dict[str, Any]] = []
-    for cd in grid_dicts:
-        cfg = HysteresisConfig(**cd)
-        pred_crop = hysteresis_postprocess(p_crop, spacing=spacing, config=cfg, z_axis=2, liver_mask=l_crop)
-        stats_list.append(_score_case_mask_fast(pred_crop, gt_labeled, int(num_ref), gt_vox, detect_fn))
+    stats_list = _evaluate_crop_all_configs_exact(
+        p_crop=p_crop,
+        g_crop=g_crop,
+        spacing=spacing,
+        grid_dicts=grid_dicts,
+        detect_fn=detect_fn,
+        l_crop=l_crop,
+        z_axis=2,
+    )
     return cid, stats_list
 
 
@@ -331,16 +444,86 @@ def _rank_candidates(results: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
 
 
 def build_grid(
-    tau_seeds: Sequence[float] = (0.50, 0.60, 0.70, 0.75, 0.80, 0.85),
-    tau_grows: Sequence[float] = (0.25, 0.35, 0.45, 0.50),
-    min_vols: Sequence[float] = (0.0, 15.0, 30.0, 60.0),
-    min_z_spans: Sequence[int] = (1, 2),
+    preset: str = "v2",
+    tau_seeds: Optional[Sequence[float]] = None,
+    tau_grows: Optional[Sequence[float]] = None,
+    min_vols: Optional[Sequence[float]] = None,
+    min_z_spans: Optional[Sequence[int]] = None,
+    high_conf_rescues: Optional[Sequence[float]] = None,
+    min_seed_voxels_list: Optional[Sequence[int]] = None,
+    min_mean_probs: Optional[Sequence[float]] = None,
+    close_iters_list: Optional[Sequence[int]] = None,
 ) -> List[HysteresisConfig]:
+    """Construct principled candidate grid for leak-free Nested-CV calibration.
+
+    Presets:
+    - `v1`: original 192-config grid (`high_conf_rescue=0.85`).
+    - `v2` (default): boundary-free grid with `high_conf_rescue=1.01` (disables micro-speck bypass so
+      physical-prior volume/z-span filters apply even when peak_prob >= 0.85), plus `tau_grow` down to
+      0.15, `tau_seed` up to 0.96, `min_vol` up to 400 mm^3, and 1-voxel 3D crack closing (`close_iters=0,1`).
+    - `v2_rich`: extended grid for full 80-case 5-fold Nested CV adding `min_seed_voxels=(1, 3)` and
+      `min_mean_prob=(0.0, 0.50)`.
+    """
+    if preset == "v1":
+        ts_seq = tau_seeds or (0.50, 0.60, 0.70, 0.75, 0.80, 0.85)
+        tg_seq = tau_grows or (0.25, 0.35, 0.45, 0.50)
+        mv_seq = min_vols or (0.0, 15.0, 30.0, 60.0)
+        mz_seq = min_z_spans or (1, 2)
+        hr_seq = high_conf_rescues or (0.85,)
+        ms_seq = min_seed_voxels_list or (1,)
+        mp_seq = min_mean_probs or (0.0,)
+        ci_seq = close_iters_list or (0,)
+    elif preset == "v2":
+        ts_seq = tau_seeds or (0.60, 0.75, 0.85, 0.92, 0.96)
+        tg_seq = tau_grows or (0.15, 0.25, 0.35, 0.50)
+        mv_seq = min_vols or (0.0, 25.0, 60.0, 120.0, 250.0, 400.0)
+        mz_seq = min_z_spans or (1, 2, 3)
+        hr_seq = high_conf_rescues or (1.01,)
+        ms_seq = min_seed_voxels_list or (1,)
+        mp_seq = min_mean_probs or (0.0,)
+        ci_seq = close_iters_list or (0, 1)
+    elif preset == "v2_rich":
+        ts_seq = tau_seeds or (0.60, 0.75, 0.85, 0.92, 0.96, 0.98)
+        tg_seq = tau_grows or (0.15, 0.25, 0.35, 0.50)
+        mv_seq = min_vols or (0.0, 25.0, 60.0, 120.0, 250.0, 400.0)
+        mz_seq = min_z_spans or (1, 2, 3)
+        hr_seq = high_conf_rescues or (1.01, 0.98)
+        ms_seq = min_seed_voxels_list or (1, 3)
+        mp_seq = min_mean_probs or (0.0, 0.45)
+        ci_seq = close_iters_list or (0, 1)
+    else:
+        raise ValueError(f"Unknown grid preset: {preset!r} (expected 'v1', 'v2', or 'v2_rich')")
+
+    seen = set()
     grid: List[HysteresisConfig] = []
-    for ts, tg, mv, mz in itertools.product(tau_seeds, tau_grows, min_vols, min_z_spans):
+    # Always include exact uncalibrated argmax (0.50 / 0.50) as transparent reference baseline
+    ref = HysteresisConfig(
+        tau_seed=0.50, tau_grow=0.50, min_volume_mm3=0.0, min_z_span=1,
+        fill_holes=False, high_conf_rescue=1.01, min_seed_voxels=1, min_mean_prob=0.0, close_iters=0,
+    )
+    if preset != "v1":
+        seen.add(ref)
+        grid.append(ref)
+
+    for ts, tg, mv, mz, hr, ms, mp, ci in itertools.product(
+        ts_seq, tg_seq, mv_seq, mz_seq, hr_seq, ms_seq, mp_seq, ci_seq
+    ):
         if tg > ts:
             continue
-        grid.append(HysteresisConfig(tau_seed=ts, tau_grow=tg, min_volume_mm3=mv, min_z_span=mz))
+        cfg = HysteresisConfig(
+            tau_seed=float(ts),
+            tau_grow=float(tg),
+            min_volume_mm3=float(mv),
+            min_z_span=int(mz),
+            fill_holes=True,
+            high_conf_rescue=float(hr),
+            min_seed_voxels=int(ms),
+            min_mean_prob=float(mp),
+            close_iters=int(ci),
+        )
+        if cfg not in seen:
+            seen.add(cfg)
+            grid.append(cfg)
     return grid
 
 
@@ -353,6 +536,7 @@ def nested_cv_calibrate(
     workers: int = 8,
     single_fold: Optional[int] = None,
     inner_k: int = 4,
+    grid_preset: str = "v2",
 ) -> Dict[str, Any]:
     """Run leak-free Nested CV calibration and verify final OOF via unmodified official evaluate.py."""
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -376,9 +560,13 @@ def nested_cv_calibrate(
         splits = raw_splits
 
     all_ids = [cid for sp in splits for cid in sp["val"]]
-    grid = build_grid()
+    grid = build_grid(preset=grid_preset)
     grid_dicts = [cfg.__dict__ for cfg in grid]
-    print(f"[Calibrate] Precomputing {len(all_ids)} cases x {len(grid)} configs (workers={workers})...", flush=True)
+    print(
+        f"[Calibrate] Precomputing {len(all_ids)} cases x {len(grid)} configs "
+        f"(preset={grid_preset}, workers={workers})...",
+        flush=True,
+    )
 
     per_case_cache: Dict[str, List[Dict[str, Any]]] = {}
     if workers <= 1:
@@ -461,6 +649,8 @@ def nested_cv_calibrate(
             r for r in full_ranked
             if r["config"]["tau_seed"] == 0.5 and r["config"]["tau_grow"] == 0.5
             and r["config"]["min_volume_mm3"] == 0.0 and r["config"]["min_z_span"] == 1
+            and r["config"].get("close_iters", 0) == 0 and r["config"].get("min_seed_voxels", 1) == 1
+            and r["config"].get("min_mean_prob", 0.0) == 0.0
         ),
         None,
     )
@@ -468,6 +658,7 @@ def nested_cv_calibrate(
     summary = {
         "n_cases": len(all_ids),
         "n_grid": len(grid),
+        "grid_preset": grid_preset,
         "single_fold_mode": single_fold,
         "argmax_fast_metrics": argmax_row["metrics"] if argmax_row else None,
         "nested_cv_oof_metrics": nested_metrics,
@@ -494,6 +685,7 @@ def main() -> None:
     parser.add_argument("--workers", type=int, default=8)
     parser.add_argument("--fold", type=int, default=None, help="Optional single fold for fast inner-CV diagnostic.")
     parser.add_argument("--inner-k", type=int, default=4, help="Number of inner folds when --fold is set.")
+    parser.add_argument("--grid-preset", type=str, default="v2", choices=["v1", "v2", "v2_rich"])
     args = parser.parse_args()
 
     summary = nested_cv_calibrate(
@@ -505,6 +697,7 @@ def main() -> None:
         workers=args.workers,
         single_fold=args.fold,
         inner_k=args.inner_k,
+        grid_preset=args.grid_preset,
     )
     print(json.dumps({
         "argmax_fast_metrics": summary["argmax_fast_metrics"],

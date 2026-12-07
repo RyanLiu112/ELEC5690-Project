@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from typing import Optional, Tuple
 
 import numpy as np
-from scipy.ndimage import binary_fill_holes, find_objects, label as cc_label
+from scipy.ndimage import binary_closing, binary_fill_holes, find_objects, label as cc_label
 
 
 @dataclass(frozen=True)
@@ -28,8 +28,14 @@ class HysteresisConfig:
     min_z_span: int = 2
     min_volume_mm3: float = 12.0  # Smallest genuine lesion in real TriALS audit is 14.44 mm^3
     fill_holes: bool = True
-    # Keep high-confidence micro-lesions even if below min_volume_mm3
+    # Keep high-confidence micro-lesions even if below min_volume_mm3 (set >1.0, e.g. 1.01, to disable bypass)
     high_conf_rescue: float = 0.85
+    # Minimum count of seed voxels (>= tau_seed) required inside a component to reject 1-voxel spikes
+    min_seed_voxels: int = 1
+    # Minimum mean probability inside the grown component (0.0 disables)
+    min_mean_prob: float = 0.0
+    # Optional 3D 6-connected binary closing iterations before CC labeling to bridge 1-voxel tumor cracks
+    close_iters: int = 0
 
 
 def _tight_bbox_3d(mask: np.ndarray) -> Tuple[slice, slice, slice]:
@@ -81,8 +87,19 @@ def hysteresis_postprocess(
 
     # Crop to tight candidate bbox before 3D connected components (~50x faster on 512x512x600 CT)
     bbox = _tight_bbox_3d(grow_mask)
+    if config.close_iters > 0:
+        pad = int(config.close_iters)
+        bbox = tuple(
+            slice(max(0, s.start - pad), min(grow_mask.shape[d], s.stop + pad))
+            for d, s in enumerate(bbox)
+        )
     grow_sub = grow_mask[bbox]
     prob_sub = prob_map[bbox]
+
+    if config.close_iters > 0:
+        grow_sub = binary_closing(grow_sub, iterations=int(config.close_iters))
+        if not np.any(grow_sub):
+            return np.zeros(prob_map.shape, dtype=np.uint8)
 
     # 6-connectivity matches scipy.ndimage.label default in official evaluate.py
     comp, n_comp = cc_label(grow_sub)
@@ -100,11 +117,18 @@ def hysteresis_postprocess(
         sub_probs = prob_sub[slc][sub_mask]
         peak_prob = float(sub_probs.max())
 
-        # 1. Hysteresis seed test: component must contain a high-confidence core
+        # 1. Hysteresis seed test: component must contain >= min_seed_voxels high-confidence core voxels
         if peak_prob < config.tau_seed:
             continue
+        if config.min_seed_voxels > 1:
+            if int(np.count_nonzero(sub_probs >= config.tau_seed)) < config.min_seed_voxels:
+                continue
 
-        # 2. Physical-prior filter (unless rescued by very high peak confidence)
+        # 2. Optional mean probability gate (rejects noisy single-spike diffuse haze)
+        if config.min_mean_prob > 0.0 and float(sub_probs.mean()) < config.min_mean_prob:
+            continue
+
+        # 3. Physical-prior filter (unless rescued by very high peak confidence)
         vol_mm3 = int(np.count_nonzero(sub_mask)) * vox_vol
         z_span = int(slc[z_axis].stop - slc[z_axis].start)
         if peak_prob < config.high_conf_rescue:
