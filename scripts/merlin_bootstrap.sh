@@ -24,6 +24,14 @@ nvidia-smi || true
 df -h "$TRIALS_BN_ROOT" || true
 
 PY_SYS="$(command -v python3 || command -v python)"
+if ! "$PY_SYS" -c "import torch" 2>/dev/null; then
+  for cand in /opt/conda/bin/python3 /usr/local/bin/python3 /usr/bin/python3; do
+    if [[ -x "$cand" ]] && "$cand" -c "import torch" 2>/dev/null; then
+      PY_SYS="$cand"
+      break
+    fi
+  done
+fi
 echo "System Python: $PY_SYS ($($PY_SYS --version 2>&1))"
 
 SYS_TORCH="$("$PY_SYS" -c "
@@ -80,11 +88,14 @@ setup_venv() {
   fi
 
   local pip_idx=""
-  if curl -sSf --max-time 5 https://bytedpypi.byted.org/simple/ >/dev/null 2>&1; then
+  if curl -sSf --max-time 4 https://bytedpypi.byted.org/simple/ >/dev/null 2>&1; then
     pip_idx="-i https://bytedpypi.byted.org/simple/ --extra-index-url https://pypi.org/simple"
-    echo "[Bootstrap] Using ByteDPyPI mirror + PyPI fallback."
+    echo "[Bootstrap] Using ByteDPyPI (byted.org) + PyPI fallback."
+  elif curl -sSf --max-time 4 https://bytedpypi.tiktok-row.org/simple/ >/dev/null 2>&1; then
+    pip_idx="-i https://bytedpypi.tiktok-row.org/simple/ --extra-index-url https://pypi.org/simple"
+    echo "[Bootstrap] Using ByteDPyPI (tiktok-row.org) + PyPI fallback."
   else
-    echo "[Bootstrap] ByteDPyPI unreachable; using default PyPI."
+    echo "[Bootstrap] Internal ByteDPyPI unreachable; using default PyPI."
   fi
 
   local pkgs=(
@@ -99,46 +110,63 @@ setup_venv() {
     "pytest>=7.4"
   )
 
+  create_venv() {
+    local dst="$1"
+    shift
+    if "$PY_SYS" -m venv "$@" "$dst"; then
+      return 0
+    fi
+    echo "[Bootstrap] python3 -m venv failed (missing ensurepip?); trying virtualenv..."
+    rm -rf "$dst"
+    "$PY_SYS" -m pip install --no-cache-dir --default-timeout=30 -i https://bytedpypi.byted.org/simple/ virtualenv \
+      || "$PY_SYS" -m pip install --no-cache-dir --default-timeout=30 virtualenv
+    "$PY_SYS" -m virtualenv "$@" "$dst"
+  }
+
   # Prefer clean isolated venv with torch==2.8.0 (CUDA 12.9/12.8) when system torch is 2.9.* or missing
   if [[ "$SYS_TORCH" == 2.9.* || "$SYS_TORCH" == "none" ]]; then
     echo "[Bootstrap] System torch is $SYS_TORCH; trying isolated venv with torch==2.8.0+cu129/cu128..."
     rm -rf "$TRIALS_VENV"
-    "$PY_SYS" -m venv "$TRIALS_VENV"
-    # shellcheck disable=SC1091
-    source "$TRIALS_VENV/bin/activate"
-    pip install --upgrade pip wheel setuptools || true
+    if create_venv "$TRIALS_VENV"; then
+      # shellcheck disable=SC1091
+      source "$TRIALS_VENV/bin/activate"
+      pip install --default-timeout=30 --retries=2 --upgrade pip wheel setuptools || true
 
-    local torch_ok=0
-    if [[ -n "$pip_idx" ]] && pip install --default-timeout=30 --retries=2 -i https://bytedpypi.byted.org/simple/ torch==2.8.0 torchvision==0.23.0; then
-      torch_ok=1
-    elif pip install --default-timeout=30 --retries=2 --index-url https://download.pytorch.org/whl/cu129 torch==2.8.0 torchvision==0.23.0; then
-      torch_ok=1
-    elif pip install --default-timeout=30 --retries=2 --index-url https://download.pytorch.org/whl/cu128 torch==2.8.0 torchvision==0.23.0; then
-      torch_ok=1
-    fi
-
-    if [[ "$torch_ok" == "1" ]]; then
-      local constraint="/tmp/torch_constraint_$$.txt"
-      python -c "import torch; print(f'torch=={torch.__version__.split(\"+\")[0]}')" > "$constraint"
-      # shellcheck disable=SC2086
-      pip install $pip_idx -c "$constraint" "numpy>=1.26,<2.0" "${pkgs[@]}" \
-        || pip install $pip_idx -c "$constraint" "numpy>=1.26,<2.3" "${pkgs[@]}"
-      rm -f "$constraint"
-      if verify_stack; then
-        touch "$READY_MARKER"
-        return 0
+      local torch_ok=0
+      if [[ -n "$pip_idx" ]] && pip install --default-timeout=60 --retries=2 -i https://bytedpypi.byted.org/simple/ torch==2.8.0 torchvision==0.23.0; then
+        torch_ok=1
+      elif pip install --default-timeout=60 --retries=2 --index-url https://download.pytorch.org/whl/cu129 torch==2.8.0 torchvision==0.23.0; then
+        torch_ok=1
+      elif pip install --default-timeout=60 --retries=2 --index-url https://download.pytorch.org/whl/cu128 torch==2.8.0 torchvision==0.23.0; then
+        torch_ok=1
       fi
-      echo "[Bootstrap] WARN: torch 2.8.0 venv failed CUDA Conv3d check; falling back to system torch ($SYS_TORCH)..."
-    else
-      echo "[Bootstrap] WARN: Could not install torch==2.8.0; falling back to system torch ($SYS_TORCH)..."
+
+      if [[ "$torch_ok" == "1" ]]; then
+        local constraint="/tmp/torch_constraint_$$.txt"
+        python -c "import torch; print(f'torch=={torch.__version__.split(\"+\")[0]}')" > "$constraint"
+        # shellcheck disable=SC2086
+        if pip install --default-timeout=60 --retries=2 $pip_idx -c "$constraint" "numpy>=1.26,<2.0" "${pkgs[@]}" \
+          || pip install --default-timeout=60 --retries=2 $pip_idx -c "$constraint" "numpy>=1.26,<2.3" "${pkgs[@]}"; then
+          rm -f "$constraint"
+          if verify_stack; then
+            touch "$READY_MARKER"
+            return 0
+          fi
+        else
+          rm -f "$constraint"
+        fi
+        echo "[Bootstrap] WARN: torch 2.8.0 venv failed install/CUDA check; falling back to system torch ($SYS_TORCH)..."
+      else
+        echo "[Bootstrap] WARN: Could not install torch==2.8.0; falling back to system torch ($SYS_TORCH)..."
+      fi
+      deactivate || true
+      rm -rf "$TRIALS_VENV"
     fi
-    deactivate || true
-    rm -rf "$TRIALS_VENV"
   fi
 
   # Fallback / native path: --system-site-packages preserving system CUDA torch
   echo "[Bootstrap] Creating --system-site-packages venv at $TRIALS_VENV ..."
-  "$PY_SYS" -m venv --system-site-packages "$TRIALS_VENV"
+  create_venv "$TRIALS_VENV" --system-site-packages
   # shellcheck disable=SC1091
   source "$TRIALS_VENV/bin/activate"
 
@@ -189,6 +217,7 @@ setup_venv() {
   touch "$READY_MARKER"
 }
 
+LOCK_FILE="/tmp/.trials_py311.lock"
 if command -v flock >/dev/null 2>&1; then
   (
     flock -w 1800 9
@@ -205,10 +234,6 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck disable=SC1091
 source "$SCRIPT_DIR/env.sh"
 
-if command -v flock >/dev/null 2>&1; then
-  (flock -w 120 8; python "$REPO_ROOT/scripts/register_trainers.py") 8>"$TRIALS_BN_ROOT/venvs/.register.lock"
-else
-  python "$REPO_ROOT/scripts/register_trainers.py"
-fi
+python "$REPO_ROOT/scripts/register_trainers.py"
 
 echo "[Bootstrap] Active python: $(which python) | REPO_ROOT=$REPO_ROOT | TRIALS_DATA_DIR=$TRIALS_DATA_DIR | TRIALS_WORK_DIR=$TRIALS_WORK_DIR"
