@@ -116,6 +116,21 @@ print(d['dataset_name'], d['plans'], d['config'], d['trainer'])
         --out "$TRIALS_WORK_DIR/eval_loco/${exp}_fp_analysis.json" || true
     fi
   fi
+  local src_val="$nnUNet_results/$ds_name/${trainer}__${plans}__${cfg}/fold_0/validation"
+  if [[ ! -f "$TRIALS_WORK_DIR/eval_loco/${exp}_hyst_v2_zeroshot/metrics.csv" && -f "$src_val/summary.json" ]]; then
+    if ls "$val_dir"/*.npz >/dev/null 2>&1; then
+      echo "[Eval] Zero-shot Egypt->China Hysteresis v2 transfer: LOCO $exp..."
+      python "$REPO_ROOT/scripts/eval_loco_transfer.py" \
+        --source-prob-dir "$src_val" \
+        --loco-prob-dir "$val_dir" \
+        --splits-5fold "$REPO_ROOT/artifacts/splits_5fold.json" \
+        --splits-loco "$REPO_ROOT/artifacts/splits_loco_egypt2china.json" \
+        --gt-dir "$nnUNet_raw/$ds_name/labelsTr" \
+        --out-dir "$TRIALS_WORK_DIR/eval_loco/${exp}_hyst_v2_zeroshot" \
+        --grid-preset v2 \
+        --workers 4 || true
+    fi
+  fi
 }
 
 echo "========== [EVAL ALL COMPLETED MODELS IN PARALLEL (up to 6 workers)] =========="
