@@ -11,11 +11,12 @@ Supports three clean dataset configurations:
 
 from __future__ import annotations
 
+from concurrent.futures import ProcessPoolExecutor, as_completed
 import argparse
 import json
 import shutil
 from pathlib import Path
-from typing import Dict, Optional
+from typing import Dict, Optional, Tuple
 
 import nibabel as nib
 import numpy as np
@@ -47,6 +48,76 @@ def _save_cropped_nifti(
     nib.save(nib.Nifti1Image(data, affine, hdr), str(out_path))
 
 
+def _is_binary_label(arr: np.ndarray) -> bool:
+    if arr.dtype == np.uint8:
+        counts = np.bincount(arr.ravel())
+        return len(counts) <= 2
+    mn = float(arr.min())
+    mx = float(arr.max())
+    if mn < 0.0 or mx > 1.0:
+        return False
+    return bool(np.all((arr == 0) | (arr == 1)))
+
+
+def _prepare_single_case(
+    cid: str,
+    trials_root: Path,
+    images_tr: Path,
+    labels_tr: Path,
+    mode: str,
+    liver_mask_dir: Optional[Path],
+    crop_liver: bool,
+    margin_mm: float,
+    overwrite: bool,
+) -> Tuple[str, bool]:
+    img_src = trials_root / "imagesTr" / cid / f"{cid}_venous.nii.gz"
+    lbl_src = trials_root / "labelsTr" / cid / f"{cid}_venous.nii.gz"
+    if not img_src.exists() or not lbl_src.exists():
+        raise FileNotFoundError(f"Missing venous pair for {cid}: {img_src}, {lbl_src}")
+
+    n_ch = 1 if mode == "raw" else (3 if mode == "multiwindow" else 4)
+    expected_outs = [images_tr / f"{cid}_{ch:04d}.nii.gz" for ch in range(n_ch)] + [labels_tr / f"{cid}.nii.gz"]
+    if not overwrite and all(p.exists() and p.stat().st_size > 0 for p in expected_outs):
+        return cid, True
+
+    im = nib.load(str(img_src))
+    lb = nib.load(str(lbl_src))
+    lbl_arr = np.asarray(lb.dataobj)
+    if not _is_binary_label(lbl_arr):
+        unique_vals = sorted(set(np.unique(lbl_arr).tolist()))
+        raise ValueError(f"{cid}: expected binary {{0, 1}} label, got {unique_vals}")
+    lbl_u8 = lbl_arr.astype(np.uint8, copy=False)
+
+    if mode == "raw":
+        shutil.copy2(img_src, images_tr / f"{cid}_0000.nii.gz")
+        _save_cropped_nifti(lbl_u8, lb, labels_tr / f"{cid}.nii.gz")
+    else:
+        hu = np.asarray(im.dataobj, dtype=np.float32)
+        mw = apply_multi_window(hu, DEFAULT_WINDOWS)  # (3, X, Y, Z) in [0, 1]
+        bbox = None
+
+        if mode == "multiwindow_liver":
+            assert liver_mask_dir is not None
+            lm_path = liver_mask_dir / f"{cid}.nii.gz"
+            if not lm_path.exists():
+                raise FileNotFoundError(f"Missing liver mask: {lm_path}")
+            lm_arr = np.asarray(nib.load(str(lm_path)).dataobj)
+            spacing = tuple(float(z) for z in im.header.get_zooms()[:3])
+            sdm = compute_liver_sdm(lm_arr, spacing)
+            if crop_liver:
+                bbox = compute_liver_bbox(lm_arr, spacing, margin_mm=margin_mm)
+                mw = crop_to_bbox(mw, bbox)
+                sdm = crop_to_bbox(sdm, bbox)
+                lbl_u8 = crop_to_bbox(lbl_u8, bbox)
+            _save_cropped_nifti(sdm, im, images_tr / f"{cid}_0003.nii.gz", bbox=bbox)
+
+        for ch in range(mw.shape[0]):
+            _save_cropped_nifti(mw[ch], im, images_tr / f"{cid}_{ch:04d}.nii.gz", bbox=bbox)
+        _save_cropped_nifti(lbl_u8, lb, labels_tr / f"{cid}.nii.gz", bbox=bbox)
+
+    return cid, False
+
+
 def prepare_dataset(
     trials_root: Path,
     nnunet_raw_dir: Path,
@@ -55,6 +126,8 @@ def prepare_dataset(
     crop_liver: bool = False,
     margin_mm: float = 15.0,
     limit: Optional[int] = None,
+    workers: int = 1,
+    overwrite: bool = False,
 ) -> Path:
     if mode not in DATASET_NAMES:
         raise ValueError(f"Unknown mode '{mode}'. Choose from {list(DATASET_NAMES)}.")
@@ -73,50 +146,29 @@ def prepare_dataset(
     if limit is not None:
         case_ids = case_ids[:limit]
 
-    for idx, cid in enumerate(case_ids, start=1):
-        img_src = trials_root / "imagesTr" / cid / f"{cid}_venous.nii.gz"
-        lbl_src = trials_root / "labelsTr" / cid / f"{cid}_venous.nii.gz"
-        if not img_src.exists() or not lbl_src.exists():
-            raise FileNotFoundError(f"Missing venous pair for {cid}: {img_src}, {lbl_src}")
-
-        im = nib.load(str(img_src))
-        lb = nib.load(str(lbl_src))
-        lbl_arr = np.asarray(lb.dataobj)
-        unique_vals = set(np.unique(lbl_arr).tolist())
-        if not unique_vals.issubset({0, 1}):
-            raise ValueError(f"{cid}: expected binary {{0, 1}} label, got {sorted(unique_vals)}")
-        lbl_u8 = lbl_arr.astype(np.uint8, copy=False)
-
-        if mode == "raw":
-            # Keep native HU untouched via copy (read-only source preserved)
-            shutil.copy2(img_src, images_tr / f"{cid}_0000.nii.gz")
-            _save_cropped_nifti(lbl_u8, lb, labels_tr / f"{cid}.nii.gz")
-        else:
-            hu = np.asarray(im.dataobj, dtype=np.float32)
-            mw = apply_multi_window(hu, DEFAULT_WINDOWS)  # (3, X, Y, Z) in [0, 1]
-            bbox = None
-
-            if mode == "multiwindow_liver":
-                assert liver_mask_dir is not None
-                lm_path = liver_mask_dir / f"{cid}.nii.gz"
-                if not lm_path.exists():
-                    raise FileNotFoundError(f"Missing liver mask: {lm_path}")
-                lm_arr = np.asarray(nib.load(str(lm_path)).dataobj)
-                spacing = tuple(float(z) for z in im.header.get_zooms()[:3])
-                sdm = compute_liver_sdm(lm_arr, spacing)
-                if crop_liver:
-                    bbox = compute_liver_bbox(lm_arr, spacing, margin_mm=margin_mm)
-                    mw = crop_to_bbox(mw, bbox)
-                    sdm = crop_to_bbox(sdm, bbox)
-                    lbl_u8 = crop_to_bbox(lbl_u8, bbox)
-                _save_cropped_nifti(sdm, im, images_tr / f"{cid}_0003.nii.gz", bbox=bbox)
-
-            for ch in range(mw.shape[0]):
-                _save_cropped_nifti(mw[ch], im, images_tr / f"{cid}_{ch:04d}.nii.gz", bbox=bbox)
-            _save_cropped_nifti(lbl_u8, lb, labels_tr / f"{cid}.nii.gz", bbox=bbox)
-
-        if idx % 10 == 0 or idx == len(case_ids):
-            print(f"[{mode}] Prepared {idx}/{len(case_ids)} cases -> {ds_dir}")
+    skipped = 0
+    if workers <= 1 or len(case_ids) <= 1:
+        for idx, cid in enumerate(case_ids, start=1):
+            _, was_skipped = _prepare_single_case(
+                cid, trials_root, images_tr, labels_tr, mode, liver_mask_dir, crop_liver, margin_mm, overwrite
+            )
+            skipped += int(was_skipped)
+            if idx % 10 == 0 or idx == len(case_ids):
+                print(f"[{mode}] Prepared {idx}/{len(case_ids)} cases (skipped={skipped}) -> {ds_dir}", flush=True)
+    else:
+        with ProcessPoolExecutor(max_workers=workers) as ex:
+            futs = [
+                ex.submit(
+                    _prepare_single_case,
+                    cid, trials_root, images_tr, labels_tr, mode, liver_mask_dir, crop_liver, margin_mm, overwrite,
+                )
+                for cid in case_ids
+            ]
+            for idx, fut in enumerate(as_completed(futs), start=1):
+                _, was_skipped = fut.result()
+                skipped += int(was_skipped)
+                if idx % 10 == 0 or idx == len(case_ids):
+                    print(f"[{mode}] Prepared {idx}/{len(case_ids)} cases (skipped={skipped}) -> {ds_dir}", flush=True)
 
     if mode == "raw":
         channel_names = {"0": "CT"}
@@ -147,6 +199,8 @@ def main() -> None:
     parser.add_argument("--crop-liver", action="store_true", help="Crop to liver bbox + margin_mm (Track B).")
     parser.add_argument("--margin-mm", type=float, default=15.0)
     parser.add_argument("--limit", type=int, default=None, help="Optional cap for quick smoke test.")
+    parser.add_argument("--workers", type=int, default=8, help="Parallel worker processes (default: 8).")
+    parser.add_argument("--overwrite", action="store_true", help="Re-generate existing output NIfTI files.")
     args = parser.parse_args()
 
     prepare_dataset(
@@ -157,6 +211,8 @@ def main() -> None:
         crop_liver=args.crop_liver,
         margin_mm=args.margin_mm,
         limit=args.limit,
+        workers=args.workers,
+        overwrite=args.overwrite,
     )
 
 

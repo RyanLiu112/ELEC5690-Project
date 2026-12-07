@@ -19,17 +19,23 @@ print(d['dataset_id'], d['dataset_name'], d['plans'], d['config'], d['trainer'])
 "
 )
 
-# Use isolated results folder for LOCO so it never overwrites 5-fold CV fold_0 checkpoints!
+# Use isolated results & symlinked preprocessed folders for LOCO so it is 100% safe
+# to run concurrently with 5-fold CV jobs on the same dataset (zero splits_final.json race!).
 export nnUNet_results="$TRIALS_WORK_DIR/nnUNet_results_loco"
-mkdir -p "$nnUNet_results"
+LOCO_PREP_ROOT="$TRIALS_WORK_DIR/nnUNet_preprocessed_loco"
+SRC_PREP_DIR="$nnUNet_preprocessed/$ds_name"
+LOCO_PREP_DIR="$LOCO_PREP_ROOT/$ds_name"
+mkdir -p "$nnUNet_results" "$LOCO_PREP_DIR"
 
-PREP_DIR="$nnUNet_preprocessed/$ds_name"
-BACKUP="$PREP_DIR/splits_final.json.5fold.bak"
 if [[ "$DRY_RUN" != "1" ]]; then
-  cp "$PREP_DIR/splits_final.json" "$BACKUP"
-  trap 'mv -f "$BACKUP" "$PREP_DIR/splits_final.json"' EXIT
-  cp "$REPO_ROOT/artifacts/splits_loco_egypt2china.json" "$PREP_DIR/splits_final.json"
+  for item in "$SRC_PREP_DIR"/*; do
+    base="$(basename "$item")"
+    [[ "$base" == "splits_final.json" || "$base" == splits_final.json.* ]] && continue
+    ln -sfn "$item" "$LOCO_PREP_DIR/$base"
+  done
+  cp -f "$REPO_ROOT/artifacts/splits_loco_egypt2china.json" "$LOCO_PREP_DIR/splits_final.json"
 fi
+export nnUNet_preprocessed="$LOCO_PREP_ROOT"
 
 cmd=(nnUNetv2_train "$ds_id" "$cfg" 0 -tr "$trainer" -p "$plans" --npz)
 echo "[LOCO OOD Egypt(60)->China(20) | $EXP] ${cmd[*]}"
@@ -41,4 +47,10 @@ if [[ "$DRY_RUN" != "1" ]]; then
     --pred-dir "$nnUNet_results/$ds_name/${trainer}__${plans}__${cfg}/fold_0/validation" \
     --gt-dir "$nnUNet_raw/$ds_name/labelsTr" \
     --metrics-dir "$TRIALS_WORK_DIR/eval_loco/$EXP"
+  python -m trials_g02.eval.diagnostics \
+    --splits-json "$REPO_ROOT/artifacts/splits_loco_egypt2china.json" \
+    --fold 0 \
+    --pred-dir "$nnUNet_results/$ds_name/${trainer}__${plans}__${cfg}/fold_0/validation" \
+    --gt-dir "$nnUNet_raw/$ds_name/labelsTr" \
+    --out-dir "$TRIALS_WORK_DIR/eval_loco/${EXP}_diag" || true
 fi

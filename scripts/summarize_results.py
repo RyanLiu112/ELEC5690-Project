@@ -1,0 +1,104 @@
+"""Aggregate all completed TriALS official 6-metric evaluations into a clean ranked table."""
+
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+from typing import Any, Dict, List
+
+from trials_g02.eval.official_eval import RANKED_METRICS, parse_official_metrics_csv, rank_methods
+
+
+def _collect_group(base_dir: Path) -> Dict[str, Dict[str, float]]:
+    out: Dict[str, Dict[str, float]] = {}
+    if not base_dir.exists():
+        return out
+    for mcsv in sorted(base_dir.rglob("metrics.csv")):
+        rel = mcsv.relative_to(base_dir)
+        label = "/".join(rel.parts[:-1]) or base_dir.name
+        try:
+            out[label] = parse_official_metrics_csv(mcsv)
+        except Exception as exc:
+            print(f"[warn] Could not parse {mcsv}: {exc}")
+    return out
+
+
+def _format_table(title: str, methods: Dict[str, Dict[str, float]]) -> str:
+    if not methods:
+        return f"## {title}\n\n_No completed evaluations yet._\n"
+    ranked = rank_methods(methods)
+    cols = [
+        ("lesion_dice_per_case", "Dice/case"),
+        ("lesion_dice", "LesionDice"),
+        ("lesion_precision", "Prec>.5"),
+        ("lesion_precision_greater_zero", "Prec>0"),
+        ("lesion_recall", "Rec>.5"),
+        ("lesion_recall_greater_zero", "Rec>0"),
+    ]
+    lines: List[str] = [
+        f"## {title}",
+        "",
+        "| Run | " + " | ".join(h for _, h in cols) + " | Mean6 | MeanRank |",
+        "| :--- | " + " | ".join("---:" for _ in cols) + " | ---: | ---: |",
+    ]
+    for name, vals in ranked.items():
+        mean6 = sum(vals[k] for k, _ in cols) / len(cols)
+        row = " | ".join(f"{vals[k]:.4f}" for k, _ in cols)
+        lines.append(f"| `{name}` | {row} | {mean6:.4f} | {vals['mean_rank']:.3f} |")
+    lines.append("")
+    return "\n".join(lines)
+
+
+def _format_diagnostics(base_dir: Path) -> str:
+    if not base_dir.exists():
+        return ""
+    lines: List[str] = []
+    for djson in sorted(base_dir.rglob("diagnostics_summary.json")):
+        rel = djson.relative_to(base_dir)
+        label = "/".join(rel.parts[:-1])
+        data: Dict[str, Any] = json.loads(djson.read_text(encoding="utf-8"))
+        sr = data.get("size_stratified_recall", {})
+        bc = data.get("by_center", {})
+        lines.append(f"- **`{label}`**:")
+        if bc:
+            parts = [f"{c}: dice={v['mean_case_dice']:.4f} (P.5={v['prec_gt05']:.3f}, R.5={v['rec_gt05']:.3f})" for c, v in bc.items()]
+            lines.append("  - Centers: " + "; ".join(parts))
+        if sr:
+            parts = [f"{b}(n={v['n_lesions']}): R0={v['recall_iou_gt0']:.3f}/R.5={v['recall_iou_gt05']:.3f}" for b, v in sr.items()]
+            lines.append("  - Size bins: " + "; ".join(parts))
+    return "\n".join(lines)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Summarize all TriALS evaluation runs.")
+    parser.add_argument("--work-dir", type=Path, required=True)
+    parser.add_argument("--out", type=Path, default=None)
+    args = parser.parse_args()
+
+    sections = [
+        "# TriALS Overnight Evaluation Summary",
+        "",
+        _format_table("Fold 0 Equal-Budget Ablations (250ep)", _collect_group(args.work_dir / "eval_ablation")),
+        _format_table("Individual 5-Fold CV Val Folds", _collect_group(args.work_dir / "eval_folds")),
+        _format_table("Full 80-Case OOF (Raw & Nested-CV Calibrated)", _collect_group(args.work_dir / "eval")),
+        _format_table("Cross-Center LOCO OOD (Egypt 60 -> China 20)", _collect_group(args.work_dir / "eval_loco")),
+    ]
+
+    diag_blocks = []
+    for sub in ("eval_ablation", "eval", "eval_loco"):
+        txt = _format_diagnostics(args.work_dir / sub)
+        if txt:
+            diag_blocks.append(f"### Diagnostics (`{sub}`)\n\n{txt}\n")
+    if diag_blocks:
+        sections.append("## Stratified Diagnostics\n\n" + "\n".join(diag_blocks))
+
+    report = "\n".join(sections)
+    print(report)
+    out_path = args.out or (args.work_dir / "RESULTS_SUMMARY.md")
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(report, encoding="utf-8")
+
+
+if __name__ == "__main__":
+    main()

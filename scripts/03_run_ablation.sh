@@ -13,19 +13,44 @@ DRY_RUN="${DRY_RUN:-0}"
 
 run_exp() {
   local exp="$1"
-  read -r ds_id plans cfg trainer < <(
+  read -r ds_id ds_name plans cfg trainer < <(
     python -c "
 import json
 d = json.load(open('$REPO_ROOT/configs/experiments.json'))['experiments']['$exp']
-print(d['dataset_id'], d['plans'], d['config'], d['trainer'])
+print(d['dataset_id'], d['dataset_name'], d['plans'], d['config'], d['trainer'])
 "
   )
+  local fold_dir="$nnUNet_results/$ds_name/${trainer}__${plans}__${cfg}/fold_${FOLD}"
+  local val_dir="$fold_dir/validation"
   local cmd=(nnUNetv2_train "$ds_id" "$cfg" "$FOLD" -tr "$trainer" -p "$plans" --npz)
+  if [[ -f "$fold_dir/checkpoint_latest.pth" && ! -f "$val_dir/summary.json" ]]; then
+    cmd+=(--c)
+  fi
   echo "=========================================="
   echo "[Ablation $exp | Fold $FOLD] ${cmd[*]}"
   echo "=========================================="
   if [[ "$DRY_RUN" != "1" ]]; then
-    "${cmd[@]}"
+    if [[ -f "$val_dir/summary.json" && -f "$fold_dir/checkpoint_final.pth" ]]; then
+      echo "[Ablation $exp | Fold $FOLD] Already finished ($val_dir/summary.json exists); skipping training."
+    elif [[ -f "$fold_dir/checkpoint_final.pth" && ! -f "$val_dir/summary.json" ]]; then
+      echo "[Ablation $exp | Fold $FOLD] checkpoint_final.pth exists; running validation only..."
+      nnUNetv2_train "$ds_id" "$cfg" "$FOLD" -tr "$trainer" -p "$plans" --val --npz
+    else
+      "${cmd[@]}"
+    fi
+    echo "[Ablation $exp | Fold $FOLD] Running official TriALS 6-metric eval..."
+    python -m trials_g02.eval.official_eval \
+      --splits-json "$REPO_ROOT/artifacts/splits_5fold.json" \
+      --fold "$FOLD" \
+      --pred-dir "$val_dir" \
+      --gt-dir "$nnUNet_raw/$ds_name/labelsTr" \
+      --metrics-dir "$TRIALS_WORK_DIR/eval_ablation/${exp}_fold${FOLD}/official"
+    python -m trials_g02.eval.diagnostics \
+      --splits-json "$REPO_ROOT/artifacts/splits_5fold.json" \
+      --fold "$FOLD" \
+      --pred-dir "$val_dir" \
+      --gt-dir "$nnUNet_raw/$ds_name/labelsTr" \
+      --out-dir "$TRIALS_WORK_DIR/eval_ablation/${exp}_fold${FOLD}/diagnostics"
   fi
 }
 

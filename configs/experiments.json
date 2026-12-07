@@ -29,6 +29,15 @@
       "trainer": "nnUNetTrainer_TriALS_250ep",
       "postprocess": "argmax"
     },
+    "B1_500ep": {
+      "description": "Full 500-epoch Strong Baseline: 3D nnU-Net v2 ResEnc-M on raw HU CT (5-fold CV control)",
+      "dataset_id": 501,
+      "dataset_name": "Dataset501_TriALS_Venous",
+      "plans": "nnUNetResEncUNetMPlans",
+      "config": "3d_fullres",
+      "trainer": "nnUNetTrainer_TriALS_500ep",
+      "postprocess": "argmax"
+    },
     "M1": {
       "description": "B1 + 3-Channel Multi-Window Radiologist CT + Physics OOD Augmentation",
       "dataset_id": 502,
