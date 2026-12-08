@@ -36,39 +36,50 @@ export MKL_NUM_THREADS=4
 mkdir -p "$nnUNet_raw" "$nnUNet_preprocessed" "$nnUNet_results" "$nnssl_pretrained_models" "$HF_HOME" "$MPLCONFIGDIR"
 
 SSL_VENV="$TRIALS_BN_ROOT/venvs/nnunet_ssl_py311"
-READY_MARK="$SSL_VENV/.ready_nnunet290_cu128_scipy1141"
+READY_MARK="$SSL_VENV/.ready_nnunet290_np213_cu128"
+EVAL_PY="/opt/trials_venv/bin/python"
+[[ -x "$EVAL_PY" ]] || EVAL_PY="$SSL_VENV/bin/python"
 
-echo "========== [SSL STEP 1] Setting up isolated nnU-Net 2.9.0 (nnssl) venv =========="
+echo "========== [SSL STEP 1] Setting up isolated nnU-Net 2.9.0 (nnssl, numpy 2.1.3) venv =========="
 nvidia-smi --query-gpu=index,name,memory.total --format=csv,noheader || true
 if [[ ! -f "$READY_MARK" || ! -x "$SSL_VENV/bin/nnUNetv2_preprocess_like_nnssl" ]]; then
   PY311="$(command -v python3.11 || command -v python3)"
   if [[ ! -x "$SSL_VENV/bin/pip" ]]; then
     "$PY311" -m venv "$SSL_VENV" || "$PY311" -m virtualenv "$SSL_VENV"
   fi
-  "$SSL_VENV/bin/pip" install --no-cache-dir --default-timeout=90 --retries=4 --upgrade pip setuptools wheel \
-    -i https://bytedpypi.byted.org/simple/ || "$SSL_VENV/bin/pip" install --upgrade pip setuptools wheel
+  # Upgrade numpy to 2.1.3 (required by nnunetv2 2.9.0 serialization._torch_safe_globals & np._core checkpoints!)
+  printf "torch==2.8.0\ntorchvision==0.23.0\nnumpy==2.1.3\n" > /tmp/ssl_c.txt
+  if ! "$SSL_VENV/bin/python" -c "import torch; assert torch.__version__.startswith('2.8.0')" 2>/dev/null; then
+    "$SSL_VENV/bin/pip" install --no-cache-dir --default-timeout=90 --retries=4 --upgrade pip setuptools wheel \
+      -i https://bytedpypi.byted.org/simple/ || "$SSL_VENV/bin/pip" install --upgrade pip setuptools wheel
+    "$SSL_VENV/bin/pip" install --no-cache-dir --default-timeout=90 --retries=4 \
+      --index-url https://bytedpypi.byted.org/simple/ torch==2.8.0 torchvision==0.23.0 \
+      || "$SSL_VENV/bin/pip" install --no-cache-dir --default-timeout=90 --retries=4 \
+        --index-url https://download.pytorch.org/whl/cu128 torch==2.8.0 torchvision==0.23.0
+  fi
   "$SSL_VENV/bin/pip" install --no-cache-dir --default-timeout=90 --retries=4 \
-    --index-url https://bytedpypi.byted.org/simple/ torch==2.8.0 torchvision==0.23.0 \
-    || "$SSL_VENV/bin/pip" install --no-cache-dir --default-timeout=90 --retries=4 \
-      --index-url https://download.pytorch.org/whl/cu128 torch==2.8.0 torchvision==0.23.0
-  printf "torch==2.8.0\ntorchvision==0.23.0\nnumpy==1.26.4\nscipy==1.14.1\n" > /tmp/ssl_c.txt
-  "$SSL_VENV/bin/pip" install --no-cache-dir --default-timeout=90 --retries=4 \
-    -i https://bytedpypi.byted.org/simple/ -c /tmp/ssl_c.txt \
-    numpy==1.26.4 scipy==1.14.1 SimpleITK==2.5.8 medpy==0.5.2 \
-    "nibabel>=5.0" "scikit-learn>=1.3" "timm>=1.0" "huggingface_hub>=0.25" "tqdm>=4.65" "pandas>=2.0,<3.0"
-  # Install MIC-DKFZ/nnUNet master (v2.9.0 with native nnUNetv2_preprocess_like_nnssl & nnUNetv2_train_pretrained!)
-  "$SSL_VENV/bin/pip" install --no-cache-dir --default-timeout=120 --retries=3 \
-    -c /tmp/ssl_c.txt "git+https://github.com/MIC-DKFZ/nnUNet.git" \
-    || "$SSL_VENV/bin/pip" install --no-cache-dir --default-timeout=120 --retries=3 \
-      --no-build-isolation -c /tmp/ssl_c.txt "git+https://github.com/MIC-DKFZ/nnUNet.git"
+    -i https://bytedpypi.byted.org/simple/ -c /tmp/ssl_c.txt --upgrade "numpy==2.1.3"
+  if [[ ! -x "$SSL_VENV/bin/nnUNetv2_preprocess_like_nnssl" ]]; then
+    "$SSL_VENV/bin/pip" install --no-cache-dir --default-timeout=90 --retries=4 \
+      -i https://bytedpypi.byted.org/simple/ -c /tmp/ssl_c.txt \
+      scipy==1.14.1 SimpleITK==2.5.8 medpy==0.5.2 \
+      "nibabel>=5.0" "scikit-learn>=1.3" "timm>=1.0" "huggingface_hub>=0.25" "tqdm>=4.65" "pandas>=2.0,<3.0"
+    "$SSL_VENV/bin/pip" install --no-cache-dir --default-timeout=120 --retries=3 \
+      -c /tmp/ssl_c.txt "git+https://github.com/MIC-DKFZ/nnUNet.git" \
+      || "$SSL_VENV/bin/pip" install --no-cache-dir --default-timeout=120 --retries=3 \
+        --no-build-isolation -c /tmp/ssl_c.txt "git+https://github.com/MIC-DKFZ/nnUNet.git"
+  fi
   rm -f /tmp/ssl_c.txt
   "$SSL_VENV/bin/python" -c "
 import torch, scipy, numpy, nnunetv2, timm, importlib.metadata
-print('nnunetv2:', importlib.metadata.version('nnunetv2'), 'torch:', torch.__version__, 'scipy:', scipy.__version__, 'timm:', timm.__version__)
+from nnunetv2.utilities.serialization import _torch_safe_globals
+sg = _torch_safe_globals()
+print('nnunetv2:', importlib.metadata.version('nnunetv2'), 'torch:', torch.__version__, 'numpy:', numpy.__version__, 'scipy:', scipy.__version__, 'safe_globals:', len(sg))
+assert hasattr(numpy._core, 'multiarray'), 'numpy._core.multiarray missing!'
 assert torch.cuda.is_available()
 m = torch.nn.Conv3d(1,4,3,padding=1).cuda()
 (m(torch.randn(1,1,16,16,16,device='cuda')).sum()).backward()
-print('[OK] sm_120 Conv3d passed!')
+print('[OK] sm_120 Conv3d + numpy 2.x nnssl serialization passed!')
 "
   touch "$READY_MARK"
 fi
@@ -291,7 +302,7 @@ b = join(nnunetv2.__path__[0], "training", "nnUNetTrainer")
 f = lambda name: recursive_find_python_class(b, name, current_module="nnunetv2.training.nnUNetTrainer") is not None
 tc = next((c for c in ("PretrainedTrainer_TriALS_250ep", "PretrainedTrainer_300ep", "PretrainedTrainer_150ep", "PretrainedTrainer") if f(c)), "PretrainedTrainer")
 tb = next((c for c in ("PretrainedTrainer_TriALS_Blob025_250ep", "PretrainedTrainer_TriALS_250ep", "PretrainedTrainer_300ep", "PretrainedTrainer") if f(c)), tc)
-tv = next((c for c in ("PretrainedTrainer_Primusx_TriALS_250ep", "PretrainedTrainer_Primusx_300ep", "PretrainedTrainer_Primusx_150ep", "PretrainedTrainer_Primusx") if f(c)), tc)
+tv = next((c for c in ("PretrainedTrainer_Primusx_150ep", "PretrainedTrainer_Primusx_TriALS_250ep", "PretrainedTrainer_Primusx_300ep", "PretrainedTrainer_Primusx") if f(c)), tc)
 print(tc, tb, tv)
 PY
 )
@@ -367,23 +378,23 @@ eval_dir() {
   [[ -f "$vdir/summary.json" ]] || return 0
   local ob="$EVAL_SSL/${tag}_fold0"
   if [[ ! -f "$ob/official/metrics.csv" ]]; then
-    python -m trials_g02.eval.official_eval --splits-json "$SPLITS" --fold 0 \
+    "$EVAL_PY" -m trials_g02.eval.official_eval --splits-json "$SPLITS" --fold 0 \
       --pred-dir "$vdir" --gt-dir "$GT501" --metrics-dir "$ob/official" || true
-    python -m trials_g02.eval.diagnostics --splits-json "$SPLITS" --fold 0 \
+    "$EVAL_PY" -m trials_g02.eval.diagnostics --splits-json "$SPLITS" --fold 0 \
       --pred-dir "$vdir" --gt-dir "$GT501" --out-dir "$ob/diagnostics" || true
   fi
   for preset in v2 v3; do
     if ls "$vdir"/*.npz >/dev/null 2>&1 && [[ ! -f "$ob/calibrated_${preset}/nested_oof_official_metrics/metrics.csv" ]]; then
-      python -m trials_g02.postprocess.calibrate --splits "$SPLITS" --fold 0 --inner-k 4 \
+      "$EVAL_PY" -m trials_g02.postprocess.calibrate --splits "$SPLITS" --fold 0 --inner-k 4 \
         --grid-preset "$preset" --workers 8 --prob-dir "$vdir" --gt-dir "$GT501" \
         --out-dir "$ob/calibrated_${preset}" || true
-      python -m trials_g02.eval.diagnostics --splits-json "$SPLITS" --fold 0 \
+      "$EVAL_PY" -m trials_g02.eval.diagnostics --splits-json "$SPLITS" --fold 0 \
         --pred-dir "$ob/calibrated_${preset}/nested_oof_predictions" --gt-dir "$GT501" \
         --out-dir "$ob/diagnostics_${preset}" || true
     fi
   done
   if (( $(ls -1 "$LIVER_DIR"/TriALS-*.nii.gz 2>/dev/null | wc -l || true) >= 80 )) && [[ -d "$ob/calibrated_v3/nested_oof_predictions" ]]; then
-    python "$REPO_ROOT/scripts/eval_liver_gate.py" --mode gate --splits-json "$SPLITS" --fold 0 \
+    "$EVAL_PY" "$REPO_ROOT/scripts/eval_liver_gate.py" --mode gate --splits-json "$SPLITS" --fold 0 \
       --gt-dir "$GT501" --liver-dir "$LIVER_DIR" --pred-dir "$ob/calibrated_v3/nested_oof_predictions" \
       --dilate-mm 10.0 --out-dir "$ob/gate10_v3" || true
   fi
