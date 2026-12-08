@@ -30,12 +30,18 @@ class HysteresisConfig:
     fill_holes: bool = True
     # Keep high-confidence micro-lesions even if below min_volume_mm3 (set >1.0, e.g. 1.01, to disable bypass)
     high_conf_rescue: float = 0.85
+    # Safety floor for high-confidence rescue so 1-voxel/single-slice noise spikes are never rescued
+    rescue_min_vol_mm3: float = 0.0
+    rescue_min_z_span: int = 1
     # Minimum count of seed voxels (>= tau_seed) required inside a component to reject 1-voxel spikes
     min_seed_voxels: int = 1
     # Minimum mean probability inside the grown component (0.0 disables)
     min_mean_prob: float = 0.0
     # Optional 3D 6-connected binary closing iterations before CC labeling to bridge 1-voxel tumor cracks
     close_iters: int = 0
+    # Dominant-mass relative noise floor: when a scan's largest seed-passing component >= 50,000 mm^3,
+    # drop tiny perilesional satellites smaller than `min_rel_vol_ratio * max_vol_mm3` (0.0 disables)
+    min_rel_vol_ratio: float = 0.0
 
 
 def _tight_bbox_3d(mask: np.ndarray) -> Tuple[slice, slice, slice]:
@@ -110,6 +116,7 @@ def hysteresis_postprocess(
     slices = find_objects(comp)
     out_sub = np.zeros(grow_sub.shape, dtype=np.uint8)
 
+    candidates = []
     for cid, slc in enumerate(slices, start=1):
         if slc is None:
             continue
@@ -128,10 +135,31 @@ def hysteresis_postprocess(
         if config.min_mean_prob > 0.0 and float(sub_probs.mean()) < config.min_mean_prob:
             continue
 
-        # 3. Physical-prior filter (unless rescued by very high peak confidence)
         vol_mm3 = int(np.count_nonzero(sub_mask)) * vox_vol
         z_span = int(slc[z_axis].stop - slc[z_axis].start)
-        if peak_prob < config.high_conf_rescue:
+        candidates.append((slc, sub_mask, peak_prob, vol_mm3, z_span))
+
+    if not candidates:
+        return np.zeros(prob_map.shape, dtype=np.uint8)
+
+    max_seed_vol = max(c[3] for c in candidates)
+    rel_floor_mm3 = (
+        config.min_rel_vol_ratio * max_seed_vol
+        if (config.min_rel_vol_ratio > 0.0 and max_seed_vol >= 50000.0)
+        else 0.0
+    )
+
+    for slc, sub_mask, peak_prob, vol_mm3, z_span in candidates:
+        if rel_floor_mm3 > 0.0 and vol_mm3 < rel_floor_mm3:
+            continue
+
+        # 3. Physical-prior filter (with optional multi-slice high-confidence micro-lesion rescue)
+        can_rescue = (
+            peak_prob >= config.high_conf_rescue
+            and vol_mm3 >= config.rescue_min_vol_mm3
+            and z_span >= config.rescue_min_z_span
+        )
+        if not can_rescue:
             if z_span < config.min_z_span:
                 continue
             if vol_mm3 < config.min_volume_mm3:

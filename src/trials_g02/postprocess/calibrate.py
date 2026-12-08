@@ -299,7 +299,8 @@ def _evaluate_crop_all_configs_exact(
 
         memo: Dict[Tuple[int, ...], Dict[str, Any]] = {(): empty_stat}
         for idx, cfg in items:
-            kept: List[int] = []
+            seed_passed: List[int] = []
+            max_seed_vol = 0.0
             for m_i, (cid, _slc, _filled, peak_p, mean_p, vol_mm3, z_span, s_probs) in enumerate(comp_meta):
                 if peak_p < cfg.tau_seed:
                     continue
@@ -309,7 +310,26 @@ def _evaluate_crop_all_configs_exact(
                         continue
                 if cfg.min_mean_prob > 0.0 and mean_p < cfg.min_mean_prob:
                     continue
-                if peak_p < cfg.high_conf_rescue:
+                seed_passed.append(m_i)
+                if vol_mm3 > max_seed_vol:
+                    max_seed_vol = vol_mm3
+
+            rel_floor = (
+                cfg.min_rel_vol_ratio * max_seed_vol
+                if (cfg.min_rel_vol_ratio > 0.0 and max_seed_vol >= 50000.0)
+                else 0.0
+            )
+            kept: List[int] = []
+            for m_i in seed_passed:
+                _, _slc, _filled, peak_p, _mean_p, vol_mm3, z_span, _s_probs = comp_meta[m_i]
+                if rel_floor > 0.0 and vol_mm3 < rel_floor:
+                    continue
+                can_rescue = (
+                    peak_p >= cfg.high_conf_rescue
+                    and vol_mm3 >= cfg.rescue_min_vol_mm3
+                    and z_span >= cfg.rescue_min_z_span
+                )
+                if not can_rescue:
                     if z_span < cfg.min_z_span:
                         continue
                     if vol_mm3 < cfg.min_volume_mm3:
@@ -450,20 +470,26 @@ def build_grid(
     min_vols: Optional[Sequence[float]] = None,
     min_z_spans: Optional[Sequence[int]] = None,
     high_conf_rescues: Optional[Sequence[float]] = None,
+    rescue_min_vols: Optional[Sequence[float]] = None,
+    rescue_min_z_spans: Optional[Sequence[int]] = None,
     min_seed_voxels_list: Optional[Sequence[int]] = None,
     min_mean_probs: Optional[Sequence[float]] = None,
     close_iters_list: Optional[Sequence[int]] = None,
+    min_rel_vol_ratios: Optional[Sequence[float]] = None,
 ) -> List[HysteresisConfig]:
     """Construct principled candidate grid for leak-free Nested-CV calibration.
 
     Presets:
     - `v1`: original 192-config grid (`high_conf_rescue=0.85`).
-    - `v2` (default): boundary-free grid with `high_conf_rescue=1.01` (disables micro-speck bypass so
-      physical-prior volume/z-span filters apply even when peak_prob >= 0.85), plus `tau_grow` down to
-      0.15, `tau_seed` up to 0.96, `min_vol` up to 400 mm^3, and 1-voxel 3D crack closing (`close_iters=0,1`).
-    - `v2_rich`: extended grid for full 80-case 5-fold Nested CV adding `min_seed_voxels=(1, 3)` and
-      `min_mean_prob=(0.0, 0.50)`.
+    - `v2` (default): boundary-free grid with `high_conf_rescue=1.01` (disables micro-speck bypass).
+    - `v2_rich`: extended grid for full 80-case 5-fold Nested CV adding `min_seed_voxels` & `min_mean_prob`.
+    - `v3`: dual-criteria **multi-slice** high-confidence micro-lesion rescue (`>= 15 mm^3`, `>= 2` slices,
+      `rescue in {0.88, 0.96, 1.01}`) + dominant-mass relative noise floor (`min_rel_vol_ratio in {0, 0.001, 0.003}`
+      for giant tumors >= 50,000 mm^3) to recover `<100 mm^3` recall while crushing giant-tumor rim FPs!
     """
+    rmv_seq = rescue_min_vols or (0.0,)
+    rmz_seq = rescue_min_z_spans or (1,)
+    rel_seq = min_rel_vol_ratios or (0.0,)
     if preset == "v1":
         ts_seq = tau_seeds or (0.50, 0.60, 0.70, 0.75, 0.80, 0.85)
         tg_seq = tau_grows or (0.25, 0.35, 0.45, 0.50)
@@ -491,25 +517,40 @@ def build_grid(
         ms_seq = min_seed_voxels_list or (1, 3)
         mp_seq = min_mean_probs or (0.0, 0.45)
         ci_seq = close_iters_list or (0, 1)
+    elif preset == "v3":
+        ts_seq = tau_seeds or (0.60, 0.75, 0.88)
+        tg_seq = tau_grows or (0.15, 0.25)
+        mv_seq = min_vols or (80.0, 200.0, 350.0)
+        mz_seq = min_z_spans or (1, 2)
+        hr_seq = high_conf_rescues or (0.90, 0.97, 1.01)
+        rmv_seq = rescue_min_vols or (20.0,)
+        rmz_seq = rescue_min_z_spans or (2,)
+        ms_seq = min_seed_voxels_list or (1,)
+        mp_seq = min_mean_probs or (0.0,)
+        ci_seq = close_iters_list or (0, 1)
+        rel_seq = min_rel_vol_ratios or (0.0, 0.001, 0.003)
     else:
-        raise ValueError(f"Unknown grid preset: {preset!r} (expected 'v1', 'v2', or 'v2_rich')")
+        raise ValueError(f"Unknown grid preset: {preset!r} (expected 'v1', 'v2', 'v2_rich', or 'v3')")
 
     seen = set()
     grid: List[HysteresisConfig] = []
     # Always include exact uncalibrated argmax (0.50 / 0.50) as transparent reference baseline
     ref = HysteresisConfig(
         tau_seed=0.50, tau_grow=0.50, min_volume_mm3=0.0, min_z_span=1,
-        fill_holes=False, high_conf_rescue=1.01, min_seed_voxels=1, min_mean_prob=0.0, close_iters=0,
+        fill_holes=False, high_conf_rescue=1.01, rescue_min_vol_mm3=0.0, rescue_min_z_span=1,
+        min_seed_voxels=1, min_mean_prob=0.0, close_iters=0, min_rel_vol_ratio=0.0,
     )
     if preset != "v1":
         seen.add(ref)
         grid.append(ref)
 
-    for ts, tg, mv, mz, hr, ms, mp, ci in itertools.product(
-        ts_seq, tg_seq, mv_seq, mz_seq, hr_seq, ms_seq, mp_seq, ci_seq
+    for ts, tg, mv, mz, hr, rmv, rmz, ms, mp, ci, rel in itertools.product(
+        ts_seq, tg_seq, mv_seq, mz_seq, hr_seq, rmv_seq, rmz_seq, ms_seq, mp_seq, ci_seq, rel_seq
     ):
         if tg > ts:
             continue
+        eff_rmv = float(rmv) if hr <= 1.0 else 0.0
+        eff_rmz = int(rmz) if hr <= 1.0 else 1
         cfg = HysteresisConfig(
             tau_seed=float(ts),
             tau_grow=float(tg),
@@ -517,9 +558,12 @@ def build_grid(
             min_z_span=int(mz),
             fill_holes=True,
             high_conf_rescue=float(hr),
+            rescue_min_vol_mm3=eff_rmv,
+            rescue_min_z_span=eff_rmz,
             min_seed_voxels=int(ms),
             min_mean_prob=float(mp),
             close_iters=int(ci),
+            min_rel_vol_ratio=float(rel),
         )
         if cfg not in seen:
             seen.add(cfg)
@@ -685,7 +729,7 @@ def main() -> None:
     parser.add_argument("--workers", type=int, default=8)
     parser.add_argument("--fold", type=int, default=None, help="Optional single fold for fast inner-CV diagnostic.")
     parser.add_argument("--inner-k", type=int, default=4, help="Number of inner folds when --fold is set.")
-    parser.add_argument("--grid-preset", type=str, default="v2", choices=["v1", "v2", "v2_rich"])
+    parser.add_argument("--grid-preset", type=str, default="v2", choices=["v1", "v2", "v2_rich", "v3"])
     args = parser.parse_args()
 
     summary = nested_cv_calibrate(

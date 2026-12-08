@@ -9,7 +9,11 @@
 set -euo pipefail
 
 export TRIALS_BN_ROOT="${TRIALS_BN_ROOT:-/mnt/bn/videocut-dreamina/lrz}"
-export TRIALS_VENV="${TRIALS_VENV:-$TRIALS_BN_ROOT/venvs/trials_py311_sm120}"
+if [[ -z "${TRIALS_VENV:-}" && -x "/opt/trials_venv/bin/python" ]]; then
+  export TRIALS_VENV="/opt/trials_venv"
+else
+  export TRIALS_VENV="${TRIALS_VENV:-$TRIALS_BN_ROOT/venvs/trials_py311_sm120}"
+fi
 export PIP_CACHE_DIR="${PIP_CACHE_DIR:-$TRIALS_BN_ROOT/.cache/pip}"
 export TORCH_HOME="${TORCH_HOME:-$TRIALS_BN_ROOT/.cache/torch}"
 export HF_HOME="${HF_HOME:-$TRIALS_BN_ROOT/.cache/hf}"
@@ -71,6 +75,16 @@ assert tuple(map(int, scipy.__version__.split('.')[:2])) < (1, 15), 'scipy>=1.15
 READY_MARKER="$TRIALS_VENV/.deps_ready_v3_sm120_nnunet281_scipy1141"
 
 setup_venv() {
+  if [[ "$TRIALS_VENV" == "/opt/trials_venv" && -x "/opt/trials_venv/bin/python" ]]; then
+    echo "[Bootstrap] Checking image-baked venv at /opt/trials_venv ..."
+    if verify_full_stack "/opt/trials_venv/bin/python"; then
+      echo "[Bootstrap] Reusing image-baked venv at /opt/trials_venv (zero runtime install!)"
+      return 0
+    fi
+    echo "[Bootstrap] /opt/trials_venv check failed; falling back to ByteNAS venv..."
+    export TRIALS_VENV="$TRIALS_BN_ROOT/venvs/trials_py311_sm120"
+    READY_MARKER="$TRIALS_VENV/.deps_ready_v3_sm120_nnunet281_scipy1141"
+  fi
   if [[ -x "$TRIALS_VENV/bin/python" && -f "$READY_MARKER" ]]; then
     echo "[Bootstrap] Checking cached venv at $TRIALS_VENV ..."
     if verify_full_stack "$TRIALS_VENV/bin/python"; then

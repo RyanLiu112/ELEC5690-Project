@@ -130,6 +130,55 @@ class TestHysteresisPostprocess(unittest.TestCase):
             ref = _score_case_mask_fast(pred, gt_lab, int(n_ref), gt_vox, _exact_detect_lesions_fallback)
             self.assertEqual(fast_stats[i], ref, f"Mismatch at grid[{i}]={grid[i]}")
 
+    def test_v3_multislice_rescue_and_relative_floor_equivalence(self) -> None:
+        from scipy.ndimage import label as cc_label
+        from trials_g02.postprocess.calibrate import (
+            _evaluate_crop_all_configs_exact,
+            _exact_detect_lesions_fallback,
+            _score_case_mask_fast,
+        )
+
+        # Case 1: Normal scan (no giant tumor) with single-slice high-conf spike vs genuine multi-slice micro-lesion
+        probs = np.zeros((20, 20, 20), dtype=np.float32)
+        gt = np.zeros((20, 20, 20), dtype=bool)
+        probs[2:4, 2:4, 2] = 0.96  # single-slice z_span=1, vol=4 mm^3 -> must NOT be rescued!
+        probs[10:13, 10:13, 10:13] = 0.94  # 3x3x3=27 mm^3, z_span=3 -> MUST be rescued!
+        gt[10:13, 10:13, 10:13] = True
+        cfg = HysteresisConfig(
+            tau_seed=0.70, tau_grow=0.25, min_volume_mm3=250.0, min_z_span=3,
+            high_conf_rescue=0.90, rescue_min_vol_mm3=20.0, rescue_min_z_span=2,
+            min_rel_vol_ratio=0.002,
+        )
+        m = hysteresis_postprocess(probs, spacing=(1.0, 1.0, 1.0), config=cfg, z_axis=2)
+        self.assertEqual(int(m[2:4, 2:4, 2].sum()), 0)
+        self.assertEqual(int(m[10:13, 10:13, 10:13].sum()), 27)
+
+        # Case 2: Giant-tumor scan (via voxel spacing 10x10x10 = 1000 mm^3/vox -> 6x6x6 = 216,000 mm^3)
+        # Satellite of 1 vox = 1000 mm^3 is < 0.01 * 216,000 = 2160 mm^3 -> dropped by min_rel_vol_ratio=0.01!
+        probs2 = np.zeros((16, 16, 16), dtype=np.float32)
+        gt2 = np.zeros((16, 16, 16), dtype=bool)
+        probs2[1:7, 1:7, 1:7] = 0.98
+        gt2[1:7, 1:7, 1:7] = True
+        probs2[12, 12, 12] = 0.97
+        spacing2 = (10.0, 10.0, 10.0)
+        grid = [
+            HysteresisConfig(
+                tau_seed=0.7, tau_grow=0.25, min_volume_mm3=250.0, min_z_span=1,
+                high_conf_rescue=hr, rescue_min_vol_mm3=20.0, rescue_min_z_span=2,
+                min_rel_vol_ratio=rel,
+            ).__dict__
+            for hr in (0.90, 1.01) for rel in (0.0, 0.01)
+        ]
+        fast = _evaluate_crop_all_configs_exact(probs2, gt2, spacing2, grid, _exact_detect_lesions_fallback, z_axis=2)
+        gt_lab, n_ref = cc_label(gt2)
+        for i, cd in enumerate(grid):
+            p = hysteresis_postprocess(probs2, spacing=spacing2, config=HysteresisConfig(**cd), z_axis=2)
+            ref = _score_case_mask_fast(p, gt_lab.astype(np.int16), int(n_ref), int(gt2.sum()), _exact_detect_lesions_fallback)
+            self.assertEqual(fast[i], ref)
+        # With rel=0.01, satellite dropped -> fp50 == 0!
+        self.assertEqual(fast[1]["fp50"], 0)
+        self.assertEqual(fast[0]["fp50"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

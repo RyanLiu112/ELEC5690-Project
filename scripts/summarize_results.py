@@ -105,7 +105,8 @@ def main() -> None:
             cal_lines.append(
                 f"- **`{label}`**: best_cfg=`seed={dc.get('tau_seed')}, grow={dc.get('tau_grow')}, "
                 f"min_vol={dc.get('min_volume_mm3')}, min_z={dc.get('min_z_span')}, "
-                f"rescue={dc.get('high_conf_rescue')}, close={dc.get('close_iters', 0)}` | "
+                f"rescue={dc.get('high_conf_rescue')}, rmv={dc.get('rescue_min_vol_mm3', 0)}, "
+                f"close={dc.get('close_iters', 0)}, rel={dc.get('min_rel_vol_ratio', 0)}` | "
                 f"nested_oof: Dice/c={nm.get('lesion_dice_per_case', 0):.4f}, "
                 f"LDice={nm.get('lesion_dice', 0):.4f}, P.5={nm.get('lesion_precision', 0):.4f}, "
                 f"P0={nm.get('lesion_precision_greater_zero', 0):.4f}, R.5={nm.get('lesion_recall', 0):.4f}, "

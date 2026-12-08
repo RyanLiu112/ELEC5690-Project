@@ -24,12 +24,19 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Weighted foreground probability ensemble evaluator.")
     parser.add_argument("--prob-dirs", type=Path, nargs="+", required=True, help="Directories containing <case_id>.npz")
     parser.add_argument("--weights", type=float, nargs="*", default=None, help="Optional weights (auto-normalized).")
+    parser.add_argument(
+        "--fusion",
+        type=str,
+        default="arith",
+        choices=["arith", "geom", "hybrid"],
+        help="Probability fusion rule: arithmetic mean, weighted geometric mean, or 0.5*arith + 0.5*geom hybrid.",
+    )
     parser.add_argument("--splits-json", type=Path, required=True)
     parser.add_argument("--fold", type=int, default=None, help="Evaluate single fold (omit for all 80 OOF cases).")
     parser.add_argument("--gt-dir", type=Path, required=True)
     parser.add_argument("--out-dir", type=Path, required=True)
     parser.add_argument("--calibrate", action="store_true", help="Also run leak-free Nested-CV 3D hysteresis.")
-    parser.add_argument("--grid-preset", type=str, default="v2", choices=["v1", "v2", "v2_rich"])
+    parser.add_argument("--grid-preset", type=str, default="v2", choices=["v1", "v2", "v2_rich", "v3"])
     parser.add_argument("--workers", type=int, default=8)
     parser.add_argument("--save-probs", action="store_true", help="Persist fused foreground .npz maps.")
     args = parser.parse_args()
@@ -52,13 +59,24 @@ def main() -> None:
 
     for idx, cid in enumerate(case_ids, start=1):
         gt_img = nib.load(str(args.gt_dir / f"{cid}.nii.gz"))
-        fused = None
+        arith = None
+        log_geom = None
         for d, w in zip(args.prob_dirs, weights):
             p_file = d / f"{cid}.npz"
             if not p_file.exists():
                 p_file = d / f"{cid}.nii.gz"
             p = load_prob_volume(p_file)
-            fused = (p * w) if fused is None else (fused + p * w)
+            if args.fusion in ("arith", "hybrid"):
+                arith = (p * w) if arith is None else (arith + p * w)
+            if args.fusion in ("geom", "hybrid"):
+                lp = np.log(np.clip(p, 1e-6, 1.0)) * w
+                log_geom = lp if log_geom is None else (log_geom + lp)
+        if args.fusion == "arith":
+            fused = arith
+        elif args.fusion == "geom":
+            fused = np.exp(log_geom)
+        else:
+            fused = 0.5 * arith + 0.5 * np.exp(log_geom)
         assert fused is not None
         mask = (fused >= 0.5).astype(np.uint8)
         nib.save(nib.Nifti1Image(mask, gt_img.affine, gt_img.header.copy()), str(pred_dir / f"{cid}.nii.gz"))
@@ -74,6 +92,7 @@ def main() -> None:
     meta = {
         "prob_dirs": [str(p) for p in args.prob_dirs],
         "weights": weights,
+        "fusion": args.fusion,
         "fold": args.fold,
         "n_cases": len(case_ids),
     }

@@ -209,6 +209,13 @@ case "$STAGE" in
       "bash '$REPO_ROOT/scripts/03_run_ablation.sh' M3_light" \
       "bash '$REPO_ROOT/scripts/03_run_ablation.sh' M3_raw"
     ;;
+  wave4a)
+    run_parallel_4gpu "wave4a_convex_resencl" \
+      "bash '$REPO_ROOT/scripts/03_run_ablation.sh' M5_ResEncL_b05" \
+      "bash '$REPO_ROOT/scripts/03_run_ablation.sh' M5_ResEncL_raw_b025" \
+      "bash '$REPO_ROOT/scripts/03_run_ablation.sh' M5_ResEncL_raw_b05" \
+      "bash '$REPO_ROOT/scripts/03_run_ablation.sh' M3_light && bash '$REPO_ROOT/scripts/03_run_ablation.sh' M3_raw && bash '$REPO_ROOT/scripts/03_run_ablation.sh' M3_raw_b05"
+    ;;
   ablation_all)
     verify_env_and_trainers
     run_prep

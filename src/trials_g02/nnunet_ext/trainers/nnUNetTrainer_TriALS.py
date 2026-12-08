@@ -294,6 +294,20 @@ class nnUNetTrainer_TriALS_InstVolRaw_500ep(_TriALSBaseTrainer):
     TRIALS_BLOB_WEIGHT = 0.25
 
 
+class nnUNetTrainer_TriALS_InstVolRawBlob05_250ep(_TriALSBaseTrainer):
+    """Raw HU CT + volume-weighted instance sampling + convex ROI Blob Loss (w=0.50)."""
+
+    TRIALS_NUM_EPOCHS = 250
+    TRIALS_SAMPLING_MODE = "inv_sqrt_vol"
+    TRIALS_BLOB_WEIGHT = 0.50
+
+
+class nnUNetTrainer_TriALS_InstVolRawBlob05_500ep(_TriALSBaseTrainer):
+    TRIALS_NUM_EPOCHS = 500
+    TRIALS_SAMPLING_MODE = "inv_sqrt_vol"
+    TRIALS_BLOB_WEIGHT = 0.50
+
+
 class nnUNetTrainer_TriALS_InstVolBlobAdd_250ep(_TriALSBaseTrainer):
     """Additive ROI Blob Loss (global + 0.5*blob) keeping 100% distant background suppression."""
 

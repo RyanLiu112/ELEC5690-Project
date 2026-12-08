@@ -135,7 +135,7 @@ print(d['dataset_name'], d['plans'], d['config'], d['trainer'])
 
 echo "========== [EVAL ALL COMPLETED MODELS IN PARALLEL (up to 6 workers)] =========="
 pids=()
-for exp in B0 B1 M1 M2a M2b M3 M3_light M3_strong M3_add M3_raw M3_raw_add B2_ResEncL M5_ResEncL M5_ResEncL_add M5_ResEncL_b05 M5_ResEncL_raw; do
+for exp in B0 B1 M1 M2a M2b M3 M3_light M3_strong M3_add M3_raw M3_raw_b05 M3_raw_add B2_ResEncL M5_ResEncL M5_ResEncL_add M5_ResEncL_b05 M5_ResEncL_raw M5_ResEncL_raw_b025 M5_ResEncL_raw_b05; do
   eval_one_fold0 "$exp" &
   pids+=("$!")
   if (( ${#pids[@]} >= 6 )); then
@@ -175,7 +175,8 @@ print(os.path.join(os.environ['nnUNet_results'], d['dataset_name'], f\"{d['train
 }
 GT501="$nnUNet_raw/Dataset501_TriALS_Venous/labelsTr"
 
-run_ens() {
+run_ens_fusion() {
+  local fusion="$1"; shift
   local name="$1"; shift
   local dirs=()
   for e in "$@"; do
@@ -188,9 +189,10 @@ run_ens() {
   done
   local out="$TRIALS_WORK_DIR/eval_ablation/ENS_${name}_fold0"
   if [[ ! -f "$out/official_argmax/metrics.csv" ]]; then
-    echo "[Ensemble $name] Evaluating ${dirs[*]} ..."
+    echo "[Ensemble $name ($fusion)] Evaluating ${dirs[*]} ..."
     python "$REPO_ROOT/scripts/eval_ensemble.py" \
       --prob-dirs "${dirs[@]}" \
+      --fusion "$fusion" \
       --splits-json "$REPO_ROOT/artifacts/splits_5fold.json" \
       --fold 0 \
       --gt-dir "$GT501" \
@@ -210,6 +212,28 @@ run_ens() {
       --gt-dir "$GT501" \
       --out-dir "$out/calibrated_v2" || true
   fi
+  if [[ "${RUN_HYST_V3:-1}" == "1" && -d "$out/probs_fused" && ! -f "$out/calibrated_v3/nested_oof_official_metrics/metrics.csv" ]]; then
+    echo "[Ensemble $name] Running Hysteresis v3 calibration (multi-slice rescue + rel floor)..."
+    python -m trials_g02.postprocess.calibrate \
+      --splits "$REPO_ROOT/artifacts/splits_5fold.json" \
+      --fold 0 \
+      --inner-k 4 \
+      --grid-preset v3 \
+      --workers 4 \
+      --prob-dir "$out/probs_fused" \
+      --gt-dir "$GT501" \
+      --out-dir "$out/calibrated_v3" || true
+    python -m trials_g02.eval.diagnostics \
+      --splits-json "$REPO_ROOT/artifacts/splits_5fold.json" \
+      --fold 0 \
+      --pred-dir "$out/calibrated_v3/nested_oof_predictions" \
+      --gt-dir "$GT501" \
+      --out-dir "$out/diagnostics_calibrated_v3" || true
+  fi
+}
+
+run_ens() {
+  run_ens_fusion "arith" "$@"
 }
 
 epids=()
@@ -222,19 +246,42 @@ launch_ens() {
   fi
 }
 
-launch_ens "B1_M2a" B1 M2a
-launch_ens "B1_M2b" B1 M2b
-launch_ens "B1_M3" B1 M3
-launch_ens "B1_M2a_M3" B1 M2a M3
-launch_ens "B0_B1_M2a_M2b_M3" B0 B1 M2a M2b M3
-launch_ens "M3_M5Ladd" M3 M5_ResEncL_add
-launch_ens "B2L_M5Ladd" B2_ResEncL M5_ResEncL_add
-launch_ens "B2L_M3_M5Ladd" B2_ResEncL M3 M5_ResEncL_add
-launch_ens "M5Lraw_M5Ladd" M5_ResEncL_raw M5_ResEncL_add
-launch_ens "M3_M3add_M5Ladd_M5Lraw" M3 M3_add M5_ResEncL_add M5_ResEncL_raw
-launch_ens "B1_M3_M3light_M3raw" B1 M3 M3_light M3_raw
-launch_ens "B2L_M5L_M3_M3raw" B2_ResEncL M5_ResEncL M3 M3_raw
-launch_ens "M3_M3add_B2L_M5Ladd" M3 M3_add B2_ResEncL M5_ResEncL_add
+launch_ens_f() {
+  run_ens_fusion "$@" &
+  epids+=("$!")
+  if (( ${#epids[@]} >= 4 )); then
+    wait "${epids[0]}" || true
+    epids=("${epids[@]:1}")
+  fi
+}
+
+RUN_HYST_V3=0 launch_ens "B1_M2a" B1 M2a
+RUN_HYST_V3=0 launch_ens "B1_M2b" B1 M2b
+RUN_HYST_V3=1 launch_ens "B1_M3" B1 M3
+RUN_HYST_V3=0 launch_ens "B1_M2a_M3" B1 M2a M3
+RUN_HYST_V3=0 launch_ens "B0_B1_M2a_M2b_M3" B0 B1 M2a M2b M3
+RUN_HYST_V3=1 launch_ens "M3_M5Ladd" M3 M5_ResEncL_add
+RUN_HYST_V3=0 launch_ens "B2L_M5Ladd" B2_ResEncL M5_ResEncL_add
+RUN_HYST_V3=1 launch_ens "B2L_M3_M5Ladd" B2_ResEncL M3 M5_ResEncL_add
+RUN_HYST_V3=0 launch_ens "M5Lraw_M5Ladd" M5_ResEncL_raw M5_ResEncL_add
+RUN_HYST_V3=0 launch_ens "M3_M3add_M5Ladd_M5Lraw" M3 M3_add M5_ResEncL_add M5_ResEncL_raw
+RUN_HYST_V3=1 launch_ens "M3_M3add_B2L_M5Ladd" M3 M3_add B2_ResEncL M5_ResEncL_add
+# Key Wave 3 combos including #1 single model M5_ResEncL_raw + consensus fusion rules!
+RUN_HYST_V3=1 launch_ens "M3_M5Lraw" M3 M5_ResEncL_raw
+RUN_HYST_V3=1 launch_ens "B2L_M3_M5Lraw" B2_ResEncL M3 M5_ResEncL_raw
+RUN_HYST_V3=1 launch_ens_f "hybrid" "B2L_M3_M5Lraw_hybrid" B2_ResEncL M3 M5_ResEncL_raw
+RUN_HYST_V3=1 launch_ens_f "geom" "B2L_M3_M5Lraw_geom" B2_ResEncL M3 M5_ResEncL_raw
+RUN_HYST_V3=1 launch_ens "B2L_M3_M5Lraw_M5Ladd" B2_ResEncL M3 M5_ResEncL_raw M5_ResEncL_add
+RUN_HYST_V3=1 launch_ens_f "hybrid" "B2L_M3_M5Lraw_M5Ladd_hybrid" B2_ResEncL M3 M5_ResEncL_raw M5_ResEncL_add
+# Wave 4a convex ResEnc-L & ResEnc-M combos!
+RUN_HYST_V3=1 launch_ens "B1_M3_M3light_M3raw" B1 M3 M3_light M3_raw
+RUN_HYST_V3=1 launch_ens "M5Lrawb025_M5Lb05" M5_ResEncL_raw_b025 M5_ResEncL_b05
+RUN_HYST_V3=1 launch_ens "B2L_M5Lrawb025_M5Lb05" B2_ResEncL M5_ResEncL_raw_b025 M5_ResEncL_b05
+RUN_HYST_V3=1 launch_ens "B2L_M5Lrawb025_M5Lb05_M3" B2_ResEncL M5_ResEncL_raw_b025 M5_ResEncL_b05 M3
+RUN_HYST_V3=1 launch_ens_f "hybrid" "B2L_M5Lrawb025_M5Lb05_M3_hybrid" B2_ResEncL M5_ResEncL_raw_b025 M5_ResEncL_b05 M3
+RUN_HYST_V3=1 launch_ens "B2L_M5Lrawb05_M5Lb05_M3" B2_ResEncL M5_ResEncL_raw_b05 M5_ResEncL_b05 M3
+RUN_HYST_V3=1 launch_ens "M5Lraw_M5Lrawb025_M5Lb05_B2L_M3" M5_ResEncL_raw M5_ResEncL_raw_b025 M5_ResEncL_b05 B2_ResEncL M3
+RUN_HYST_V3=1 launch_ens_f "hybrid" "M5Lraw_M5Lrawb025_M5Lb05_B2L_M3_hybrid" M5_ResEncL_raw M5_ResEncL_raw_b025 M5_ResEncL_b05 B2_ResEncL M3
 for pid in "${epids[@]}"; do
   wait "$pid" || true
 done
