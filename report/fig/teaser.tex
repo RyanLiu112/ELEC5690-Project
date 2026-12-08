@@ -1,0 +1,8 @@
+\begin{strip}
+\centering
+\vspace{-1.4em}
+\includegraphics[width=\textwidth]{fig/fig1_pipeline.pdf}
+\captionof{figure}{\textbf{Overview of our 100\% Track-A metric-aligned 3D framework for TriALS Task 1.} Using strictly the 80 released venous-phase CT scans (zero external data or weights), we pair a standard clipped raw-HU stream (\texttt{Dataset501}) with a radiologist 3-channel multi-window stream augmented by CT physics OOD perturbations (\texttt{Dataset502}), train multi-scale 3D residual encoder U-Nets (\texttt{ResEnc-M} $128^3$ and large-FOV \texttt{ResEnc-L} $192^3$/$224{\times}160{\times}192$) with dust-filtered inverse-square-root lesion-instance sampling and ROI-scoped local-shell compound Blob Loss, fuse complementary softmax volumes via arithmetic or hybrid arithmetic--geometric consensus, and decode binary $\{0,1\}$ masks with leak-free Nested-CV calibrated 3D Hysteresis.}
+\label{fig:pipeline}
+\vspace{0.3em}
+\end{strip}

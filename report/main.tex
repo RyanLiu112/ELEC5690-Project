@@ -1,0 +1,52 @@
+% CVPR 2027 Official Author-Kit Template — ELEC5690-26fall Final Project (Group02)
+% Compile: latexmk -pdf main.tex  (or upload report/ to Overleaf, compiler: pdfLaTeX)
+% Main paper target: <= 8 pages excluding references and appendix (per ELEC5690 Sec. E.1).
+
+\documentclass[10pt,twocolumn,letterpaper]{article}
+
+%%%%%%%%% PAPER TYPE
+% Use [pagenumbers] for non-anonymous course submission with page numbers:
+\usepackage[pagenumbers]{cvpr}
+
+% Import additional packages before hyperref
+\input{preamble}
+
+\definecolor{cvprblue}{rgb}{0.21,0.49,0.74}
+\usepackage[pagebackref,breaklinks,colorlinks,allcolors=cvprblue]{hyperref}
+
+\def\confName{ELEC5690 / CVPR}
+\def\confYear{2027}
+
+%%%%%%%%% TITLE
+\title{Metric-Aligned Multi-Scale Dual-Representation 3D Segmentation\\for Multi-Center Venous-Phase Liver Lesions}
+
+%%%%%%%%% AUTHORS (Group02 — ELEC5690-26fall, HKUST)
+\author{
+Runze Liu\thanks{Equal contribution. HKUST ELEC5690-26fall Final Project, Group02. Code: \url{https://github.com/RyanLiu112/ELEC5690-Project}.} \qquad Yuxiao Ye\footnotemark[1]\\
+Department of Electronic and Computer Engineering\\
+The Hong Kong University of Science and Technology (HKUST)\\
+Clear Water Bay, Hong Kong SAR
+}
+
+\begin{document}
+\maketitle
+\input{fig/teaser}
+\input{sec/0_abstract}
+\input{sec/1_intro}
+\input{sec/2_related}
+\input{sec/3_method}
+\input{sec/4_experiments}
+\input{sec/5_conclusion}
+
+{
+    \small
+    \bibliographystyle{ieeenat_fullname}
+    \bibliography{main}
+}
+
+% Appendix (excluded from the 8-page main body limit per ELEC5690 Sec. E.1)
+\clearpage
+\appendix
+\input{sec/X_suppl}
+
+\end{document}

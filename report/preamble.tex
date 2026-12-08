@@ -1,0 +1,36 @@
+%% Preamble tweaks for CVPR 2027 report (ELEC5690 Group02)
+\usepackage{cuted}
+\usepackage{currfile}
+\usepackage{caption}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{mathtools}
+\usepackage{colortbl}
+\usepackage{xcolor}
+\usepackage{pifont}
+\usepackage{microtype}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{tabularx}
+\usepackage{xspace}
+
+\definecolor{rowhl}{RGB}{238,244,255}
+\definecolor{rowbest}{RGB}{224,242,235}
+\definecolor{rowpending}{RGB}{255,248,231}
+\definecolor{gaincol}{RGB}{5,122,85}
+\definecolor{dropcol}{RGB}{185,28,28}
+
+\newcommand{\gain}[1]{{\scriptsize\textcolor{gaincol}{(#1)}}}
+\newcommand{\drop}[1]{{\scriptsize\textcolor{dropcol}{(#1)}}}
+\newcommand{\cmark}{\ding{51}}
+\newcommand{\xmark}{\ding{55}}
+\newcommand{\todo}[1]{{\color{red}\textbf{[Pending: #1]}}}
+
+\DeclareMathOperator*{\argmin}{arg\,min}
+\DeclareMathOperator*{\argmax}{arg\,max}
+
+\renewcommand{\paragraph}[1]{\vspace{0.35em}\noindent\textbf{#1.}}
+\setlength{\abovecaptionskip}{4pt}
+\setlength{\belowcaptionskip}{-2pt}
