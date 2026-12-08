@@ -30,6 +30,7 @@ DATASET_NAMES: Dict[str, str] = {
     "raw": "Dataset501_TriALS_Venous",
     "multiwindow": "Dataset502_TriALS_Venous_MW",
     "multiwindow_liver": "Dataset503_TriALS_Venous_MW_LiverSDM",
+    "raw_liver": "Dataset504_TriALS_Venous_Raw_LiverCrop",
 }
 
 
@@ -69,16 +70,26 @@ def _prepare_single_case(
     crop_liver: bool,
     margin_mm: float,
     overwrite: bool,
-) -> Tuple[str, bool]:
+) -> Tuple[str, bool, Optional[dict]]:
     img_src = trials_root / "imagesTr" / cid / f"{cid}_venous.nii.gz"
     lbl_src = trials_root / "labelsTr" / cid / f"{cid}_venous.nii.gz"
     if not img_src.exists() or not lbl_src.exists():
         raise FileNotFoundError(f"Missing venous pair for {cid}: {img_src}, {lbl_src}")
 
-    n_ch = 1 if mode == "raw" else (3 if mode == "multiwindow" else 4)
+    n_ch = 1 if mode in ("raw", "raw_liver") else (3 if mode == "multiwindow" else 4)
     expected_outs = [images_tr / f"{cid}_{ch:04d}.nii.gz" for ch in range(n_ch)] + [labels_tr / f"{cid}.nii.gz"]
     if not overwrite and all(p.exists() and p.stat().st_size > 0 for p in expected_outs):
-        return cid, True
+        if mode in ("multiwindow_liver", "raw_liver") and crop_liver and liver_mask_dir is not None:
+            im_hdr = nib.load(str(img_src))
+            lm_arr = np.asarray(nib.load(str(liver_mask_dir / f"{cid}.nii.gz")).dataobj)
+            spacing = tuple(float(z) for z in im_hdr.header.get_zooms()[:3])
+            bb = compute_liver_bbox(lm_arr, spacing, margin_mm=margin_mm)
+            return cid, True, {
+                "full_shape": list(im_hdr.shape[:3]),
+                "bbox": [[s.start, s.stop] for s in bb],
+                "margin_mm": float(margin_mm),
+            }
+        return cid, True, None
 
     im = nib.load(str(img_src))
     lb = nib.load(str(lbl_src))
@@ -87,10 +98,31 @@ def _prepare_single_case(
         unique_vals = sorted(set(np.unique(lbl_arr).tolist()))
         raise ValueError(f"{cid}: expected binary {{0, 1}} label, got {unique_vals}")
     lbl_u8 = lbl_arr.astype(np.uint8, copy=False)
+    bbox_meta = None
 
     if mode == "raw":
         shutil.copy2(img_src, images_tr / f"{cid}_0000.nii.gz")
         _save_cropped_nifti(lbl_u8, lb, labels_tr / f"{cid}.nii.gz")
+    elif mode == "raw_liver":
+        assert liver_mask_dir is not None
+        lm_path = liver_mask_dir / f"{cid}.nii.gz"
+        if not lm_path.exists():
+            raise FileNotFoundError(f"Missing liver mask: {lm_path}")
+        hu = np.asarray(im.dataobj, dtype=np.float32)
+        lm_arr = np.asarray(nib.load(str(lm_path)).dataobj)
+        spacing = tuple(float(z) for z in im.header.get_zooms()[:3])
+        bbox = None
+        if crop_liver:
+            bbox = compute_liver_bbox(lm_arr, spacing, margin_mm=margin_mm)
+            bbox_meta = {
+                "full_shape": list(hu.shape[:3]),
+                "bbox": [[s.start, s.stop] for s in bbox],
+                "margin_mm": float(margin_mm),
+            }
+            hu = crop_to_bbox(hu, bbox)
+            lbl_u8 = crop_to_bbox(lbl_u8, bbox)
+        _save_cropped_nifti(hu, im, images_tr / f"{cid}_0000.nii.gz", bbox=bbox)
+        _save_cropped_nifti(lbl_u8, lb, labels_tr / f"{cid}.nii.gz", bbox=bbox)
     else:
         hu = np.asarray(im.dataobj, dtype=np.float32)
         mw = apply_multi_window(hu, DEFAULT_WINDOWS)  # (3, X, Y, Z) in [0, 1]
@@ -106,6 +138,11 @@ def _prepare_single_case(
             sdm = compute_liver_sdm(lm_arr, spacing)
             if crop_liver:
                 bbox = compute_liver_bbox(lm_arr, spacing, margin_mm=margin_mm)
+                bbox_meta = {
+                    "full_shape": list(hu.shape[:3]),
+                    "bbox": [[s.start, s.stop] for s in bbox],
+                    "margin_mm": float(margin_mm),
+                }
                 mw = crop_to_bbox(mw, bbox)
                 sdm = crop_to_bbox(sdm, bbox)
                 lbl_u8 = crop_to_bbox(lbl_u8, bbox)
@@ -115,7 +152,7 @@ def _prepare_single_case(
             _save_cropped_nifti(mw[ch], im, images_tr / f"{cid}_{ch:04d}.nii.gz", bbox=bbox)
         _save_cropped_nifti(lbl_u8, lb, labels_tr / f"{cid}.nii.gz", bbox=bbox)
 
-    return cid, False
+    return cid, False, bbox_meta
 
 
 def prepare_dataset(
@@ -131,8 +168,8 @@ def prepare_dataset(
 ) -> Path:
     if mode not in DATASET_NAMES:
         raise ValueError(f"Unknown mode '{mode}'. Choose from {list(DATASET_NAMES)}.")
-    if mode == "multiwindow_liver" and liver_mask_dir is None:
-        raise ValueError("--liver-mask-dir is required for mode='multiwindow_liver'.")
+    if mode in ("multiwindow_liver", "raw_liver") and liver_mask_dir is None:
+        raise ValueError(f"--liver-mask-dir is required for mode='{mode}'.")
 
     trials_root = resolve_dataset_root(trials_root)
     ds_name = DATASET_NAMES[mode]
@@ -147,11 +184,14 @@ def prepare_dataset(
         case_ids = case_ids[:limit]
 
     skipped = 0
+    bboxes: Dict[str, dict] = {}
     if workers <= 1 or len(case_ids) <= 1:
         for idx, cid in enumerate(case_ids, start=1):
-            _, was_skipped = _prepare_single_case(
+            c_out, was_skipped, bmeta = _prepare_single_case(
                 cid, trials_root, images_tr, labels_tr, mode, liver_mask_dir, crop_liver, margin_mm, overwrite
             )
+            if bmeta is not None:
+                bboxes[c_out] = bmeta
             skipped += int(was_skipped)
             if idx % 10 == 0 or idx == len(case_ids):
                 print(f"[{mode}] Prepared {idx}/{len(case_ids)} cases (skipped={skipped}) -> {ds_dir}", flush=True)
@@ -165,12 +205,18 @@ def prepare_dataset(
                 for cid in case_ids
             ]
             for idx, fut in enumerate(as_completed(futs), start=1):
-                _, was_skipped = fut.result()
+                c_out, was_skipped, bmeta = fut.result()
+                if bmeta is not None:
+                    bboxes[c_out] = bmeta
                 skipped += int(was_skipped)
                 if idx % 10 == 0 or idx == len(case_ids):
                     print(f"[{mode}] Prepared {idx}/{len(case_ids)} cases (skipped={skipped}) -> {ds_dir}", flush=True)
 
-    if mode == "raw":
+    if bboxes:
+        with open(ds_dir / "liver_bboxes.json", "w", encoding="utf-8") as bf:
+            json.dump(dict(sorted(bboxes.items())), bf, indent=2)
+
+    if mode in ("raw", "raw_liver"):
         channel_names = {"0": "CT"}
     elif mode == "multiwindow":
         channel_names = {"0": "noNorm", "1": "noNorm", "2": "noNorm"}
