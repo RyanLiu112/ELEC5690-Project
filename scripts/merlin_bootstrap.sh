@@ -219,11 +219,18 @@ setup_venv() {
 }
 
 LOCK_FILE="/tmp/.trials_py311_sm120.lock"
+ACTIVE_VENV_FILE="/tmp/.trials_active_venv_$$"
+rm -f "$ACTIVE_VENV_FILE"
 if command -v flock >/dev/null 2>&1; then
   (
     flock -w 1800 9
     setup_venv
+    printf '%s\n' "$TRIALS_VENV" > "$ACTIVE_VENV_FILE"
   ) 9>"$LOCK_FILE"
+  if [[ -s "$ACTIVE_VENV_FILE" ]]; then
+    export TRIALS_VENV="$(cat "$ACTIVE_VENV_FILE")"
+  fi
+  rm -f "$ACTIVE_VENV_FILE"
 else
   setup_venv
 fi

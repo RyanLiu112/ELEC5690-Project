@@ -31,17 +31,19 @@ RUN set -eux; \
       "$PY_BIN" -m pip install --no-cache-dir --ignore-installed virtualenv; \
       "$PY_BIN" -m virtualenv /opt/trials_venv; \
     fi; \
-    /opt/trials_venv/bin/pip install --no-cache-dir --upgrade pip setuptools wheel \
+    /opt/trials_venv/bin/pip install --no-cache-dir --default-timeout=90 --retries=5 \
+      --upgrade pip setuptools wheel \
       -i https://bytedpypi.byted.org/simple/ || \
-    /opt/trials_venv/bin/pip install --no-cache-dir --upgrade pip setuptools wheel; \
-    /opt/trials_venv/bin/pip install --no-cache-dir \
+    /opt/trials_venv/bin/pip install --no-cache-dir --default-timeout=90 --retries=5 \
+      --upgrade pip setuptools wheel; \
+    /opt/trials_venv/bin/pip install --no-cache-dir --default-timeout=90 --retries=5 \
       --index-url https://bytedpypi.byted.org/simple/ \
       torch==2.8.0 torchvision==0.23.0 || \
-    /opt/trials_venv/bin/pip install --no-cache-dir \
+    /opt/trials_venv/bin/pip install --no-cache-dir --default-timeout=90 --retries=5 \
       --index-url https://download.pytorch.org/whl/cu128 \
       torch==2.8.0 torchvision==0.23.0; \
     printf "torch==2.8.0\ntorchvision==0.23.0\n" > /tmp/torch_constraint.txt; \
-    /opt/trials_venv/bin/pip install --no-cache-dir \
+    /opt/trials_venv/bin/pip install --no-cache-dir --default-timeout=90 --retries=5 \
       -i https://bytedpypi.byted.org/simple/ \
       -c /tmp/torch_constraint.txt \
       numpy==1.26.4 \
@@ -54,17 +56,22 @@ RUN set -eux; \
       "matplotlib>=3.7" \
       "tqdm>=4.65" \
       "pytest>=7.4" \
-      "pandas>=2.0"; \
+      "pandas>=2.0,<3.0"; \
     rm -f /tmp/torch_constraint.txt; \
     /opt/trials_venv/bin/python -c "\
-import torch, torchvision, numpy, scipy, nnunetv2, medpy, SimpleITK, nibabel, sklearn, matplotlib; \
+import torch, torchvision, numpy, scipy, scipy.ndimage.measurements, nnunetv2, medpy, SimpleITK, nibabel, sklearn, matplotlib, pandas; \
 archs = torch.cuda.get_arch_list(); \
-print('torch:', torch.__version__, 'archs:', archs); \
-assert 'sm_120' in archs, f'Missing sm_120 in {archs}'; \
-print('OK numpy', numpy.__version__, 'scipy', scipy.__version__, 'SimpleITK', SimpleITK.__version__)"; \
+flags = (getattr(torch._C, '_cuda_getArchFlags', lambda: '')() or ''); \
+print('torch:', torch.__version__, 'cuda:', torch.version.cuda, 'archs:', archs, 'flags:', flags); \
+assert torch.version.cuda and torch.version.cuda.startswith('12.8'), f'Expected cu128, got {torch.version.cuda}'; \
+assert (not archs) or ('sm_120' in archs), f'Missing sm_120 in {archs}'; \
+assert (not flags) or ('sm_120' in flags), f'Missing sm_120 in {flags}'; \
+assert tuple(map(int, scipy.__version__.split('.')[:2])) < (1, 15), f'Bad scipy {scipy.__version__}'; \
+print('OK numpy', numpy.__version__, 'scipy', scipy.__version__, 'SimpleITK', SimpleITK.__version__, 'pandas', pandas.__version__)"; \
     chmod -R a+rX /opt/trials_venv; \
-    mkdir -p /opt/trials_venv/lib/python3.11/site-packages/nnunetv2/training/nnUNetTrainer/variants/trials_g02; \
-    chmod -R a+rwX /opt/trials_venv/lib/python3.11/site-packages/nnunetv2/training/nnUNetTrainer/variants/trials_g02
+    NNUNET_DIR="$(/opt/trials_venv/bin/python -c 'import os, nnunetv2; print(os.path.dirname(nnunetv2.__file__))')"; \
+    mkdir -p "$NNUNET_DIR/training/nnUNetTrainer/variants/trials_g02"; \
+    chmod -R a+rwX "$NNUNET_DIR/training/nnUNetTrainer/variants/trials_g02"
 
 ENV PATH="/opt/trials_venv/bin:${PATH}" \
     VIRTUAL_ENV="/opt/trials_venv"
