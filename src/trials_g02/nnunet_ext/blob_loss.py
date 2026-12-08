@@ -59,10 +59,13 @@ class BlobDiceCELoss(nn.Module):
         min_instance_voxels: int = 8,
         max_instances_per_sample: int = 16,
         additive_blob: bool = False,
+        topk_ce_percent: float = 100.0,
     ) -> None:
         super().__init__()
         if not 0.0 <= blob_weight <= 1.0:
             raise ValueError(f"blob_weight must be in [0, 1], got {blob_weight}")
+        if not 0.0 < topk_ce_percent <= 100.0:
+            raise ValueError(f"topk_ce_percent must be in (0, 100], got {topk_ce_percent}")
         self.blob_weight = blob_weight
         self.weight_ce = weight_ce
         self.weight_dice = weight_dice
@@ -74,6 +77,7 @@ class BlobDiceCELoss(nn.Module):
         self.min_instance_voxels = min_instance_voxels
         self.max_instances_per_sample = max_instances_per_sample
         self.additive_blob = additive_blob
+        self.topk_ce_percent = float(topk_ce_percent)
 
     def _global_loss(
         self,
@@ -82,7 +86,19 @@ class BlobDiceCELoss(nn.Module):
         valid_mask: torch.Tensor,
     ) -> torch.Tensor:
         ce_target = target.long()
-        if self.ignore_label is not None:
+        if self.topk_ce_percent < 100.0:
+            if self.ignore_label is not None:
+                ce_raw = F.cross_entropy(logits, ce_target, ignore_index=self.ignore_label, reduction="none")
+                ce_valid = ce_raw[valid_mask]
+            else:
+                ce_valid = F.cross_entropy(logits, ce_target, reduction="none").reshape(-1)
+            n_valid = int(ce_valid.numel())
+            if n_valid == 0:
+                ce_loss = logits.sum() * 0.0
+            else:
+                k = max(1, min(n_valid, int(np.ceil(n_valid * self.topk_ce_percent / 100.0))))
+                ce_loss = torch.topk(ce_valid, k=k, sorted=False).values.mean()
+        elif self.ignore_label is not None:
             ce_loss = F.cross_entropy(logits, ce_target, ignore_index=self.ignore_label)
         else:
             ce_loss = F.cross_entropy(logits, ce_target)

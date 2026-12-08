@@ -281,6 +281,42 @@
       "trainer": "nnUNetTrainer_TriALS_InstVolRaw_500ep",
       "postprocess": "hysteresis_nested_cv"
     },
+    "M3_topk10": {
+      "description": "ResEnc-M + Multi-Window + OODAug + InstVol + convex Blob (0.50) + TopK-10% hard-negative CE",
+      "dataset_id": 502,
+      "dataset_name": "Dataset502_TriALS_Venous_MW",
+      "plans": "nnUNetResEncUNetMPlans",
+      "config": "3d_fullres",
+      "trainer": "nnUNetTrainer_TriALS_InstVolBlobTopK10_250ep",
+      "postprocess": "argmax"
+    },
+    "M5_ResEncL_raw_topk10": {
+      "description": "Large-context ResEnc-L + Raw HU CT + InstVol + convex Blob (0.25) + TopK-10% hard-negative CE",
+      "dataset_id": 501,
+      "dataset_name": "Dataset501_TriALS_Venous",
+      "plans": "nnUNetResEncUNetLPlans",
+      "config": "3d_fullres",
+      "trainer": "nnUNetTrainer_TriALS_InstVolRawTopK10_250ep",
+      "postprocess": "argmax"
+    },
+    "M5_ResEncL_mw_topk10": {
+      "description": "Large-context ResEnc-L + Multi-Window + OODAug + InstVol + convex Blob (0.50) + TopK-10% hard-negative CE",
+      "dataset_id": 502,
+      "dataset_name": "Dataset502_TriALS_Venous_MW",
+      "plans": "nnUNetResEncUNetLPlans",
+      "config": "3d_fullres",
+      "trainer": "nnUNetTrainer_TriALS_InstVolBlobTopK10_250ep",
+      "postprocess": "argmax"
+    },
+    "B2_ResEncL_topk10": {
+      "description": "Large-context ResEnc-L + Raw HU CT + TopK-10% hard-negative CE (precision-focused baseline)",
+      "dataset_id": 501,
+      "dataset_name": "Dataset501_TriALS_Venous",
+      "plans": "nnUNetResEncUNetLPlans",
+      "config": "3d_fullres",
+      "trainer": "nnUNetTrainer_TriALS_TopK10_250ep",
+      "postprocess": "argmax"
+    },
     "TB1_LiverSDM": {
       "description": "[Track B, pending TA approval] M4 + Stage-1 TotalSegmentator Liver-ROI & Signed Distance Map (AGC, ICLR 2026)",
       "dataset_id": 503,

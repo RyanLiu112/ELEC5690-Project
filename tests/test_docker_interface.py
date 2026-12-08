@@ -63,6 +63,64 @@ class TestDockerModelInterface(unittest.TestCase):
         self.assertEqual(int(mask[6:12, 6:12, 6:12].sum()), 216)
         self.assertEqual(int(mask[0:2, 0:2, 0:2].sum()), 0)
 
+    def test_multimodel_ensemble_hybrid_and_hyst_v3_contract(self) -> None:
+        import json
+        import tempfile
+
+        class _SingleFP( _MockPredictor ):
+            def __init__(self, expected_channels: int, has_fp: bool) -> None:
+                super().__init__(expected_channels=expected_channels)
+                self.has_fp = has_fp
+
+            def predict_single_npy_array(self, image_np, properties, prev_seg, out_file, return_probs):
+                pred, probs = super().predict_single_npy_array(
+                    image_np, properties, prev_seg, out_file, True
+                )
+                # Put a confident single-model-only FP that geometric/hybrid consensus rejects
+                probs[1, 14:18, 14:18, 14:18] = 0.96 if self.has_fp else 0.01
+                probs[0] = 1.0 - probs[1]
+                return (pred, probs) if return_probs else pred
+
+        cfg = {
+            "fusion": "hybrid",
+            "use_hysteresis": True,
+            "hysteresis": {
+                "tau_seed": 0.70,
+                "tau_grow": 0.35,
+                "min_z_span": 2,
+                "min_volume_mm3": 20.0,
+                "high_conf_rescue": 0.90,
+                "rescue_min_vol_mm3": 20.0,
+                "rescue_min_z_span": 2,
+                "min_rel_vol_ratio": 0.003,
+                "dominant_vol_mm3": 50000.0,
+            },
+            "models": [
+                {"dataset_name": "Dataset501_TriALS_Venous", "trainer_plans_cfg": "B2L", "input_mode": "raw", "weight": 1.0},
+                {"dataset_name": "Dataset502_TriALS_Venous_MW", "trainer_plans_cfg": "M3", "input_mode": "multiwindow", "weight": 1.0},
+            ],
+        }
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as tf:
+            json.dump(cfg, tf)
+            cfg_path = tf.name
+
+        try:
+            m_raw = _SingleFP(expected_channels=1, has_fp=False)
+            m_mw = _SingleFP(expected_channels=3, has_fp=True)
+            model = MySegmentation(config_path=cfg_path, predictors=[m_raw, m_mw])
+            raw_ct = np.full((1, 20, 24, 24), 70.0, dtype=np.float32)
+            mask = model.process_image(raw_ct, {"spacing": (1.0, 1.0, 1.0)})
+            self.assertEqual(m_raw.last_input_shape, (1, 20, 24, 24))
+            self.assertEqual(m_mw.last_input_shape, (3, 20, 24, 24))
+            self.assertEqual(mask.dtype, np.uint8)
+            self.assertEqual(set(np.unique(mask).tolist()), {0, 1})
+            # Consensus lesion kept (both=0.85 -> hybrid=0.85 >= 0.70)
+            self.assertEqual(int(mask[6:12, 6:12, 6:12].sum()), 216)
+            # Single-model-only FP rejected (0.96 & 0.01 -> arith=0.485, geom=0.098, hybrid=0.291 < 0.70)
+            self.assertEqual(int(mask[14:18, 14:18, 14:18].sum()), 0)
+        finally:
+            Path(cfg_path).unlink(missing_ok=True)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -69,6 +69,26 @@ class TestBlobLossAndOODAug(unittest.TestCase):
         # convex = 0.5*g + 0.5*b => 0.5*b = conv - 0.5*g => add = g + 0.5*b = conv + 0.5*g
         self.assertTrue(torch.allclose(add, conv + 0.5 * g_only, atol=1e-5))
 
+    def test_topk_ce_amplifies_hard_negative_gradient(self) -> None:
+        # Almost all background voxels are easy (confident negative); 10 voxels are hard FPs
+        target = torch.zeros((1, 1, 32, 32, 32), dtype=torch.long)
+        logits = torch.zeros((1, 2, 32, 32, 32), dtype=torch.float32)
+        logits[:, 0] = 6.0
+        logits[:, 1] = -6.0
+        logits[0, 0, 5:7, 5:7, 5:8] = -3.0  # 12 hard-negative FP voxels
+        logits[0, 1, 5:7, 5:7, 5:8] = 3.0
+
+        l_std = logits.clone().requires_grad_(True)
+        BlobDiceCELoss(blob_weight=0.0, weight_dice=0.0, topk_ce_percent=100.0)(l_std, target).backward()
+        l_topk = logits.clone().requires_grad_(True)
+        BlobDiceCELoss(blob_weight=0.0, weight_dice=0.0, topk_ce_percent=10.0)(l_topk, target).backward()
+
+        g_std = float(l_std.grad[0, 1, 5:7, 5:7, 5:8].abs().mean())
+        g_topk = float(l_topk.grad[0, 1, 5:7, 5:7, 5:8].abs().mean())
+        self.assertGreater(g_topk, 8.0 * g_std)
+        # Easy background should receive 0 gradient under TopK-10%
+        self.assertEqual(float(l_topk.grad[0, 1, 20:25, 20:25, 20:25].abs().max()), 0.0)
+
     def test_ood_transform_preserves_optional_sdm_channel(self) -> None:
         # 4 channels: 3 CT windows + 1 Liver SDM channel (index 3)
         img = torch.rand((4, 16, 16, 16), dtype=torch.float32)

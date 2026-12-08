@@ -39,6 +39,7 @@ class _TriALSBaseTrainer(nnUNetTrainer):  # type: ignore[misc, valid-type]
     TRIALS_SAMPLING_MODE: str | None = None  # None (default voxel), "uniform", or "inv_sqrt_vol"
     TRIALS_BLOB_WEIGHT: float = 0.0  # 0.0 -> default nnU-Net DC+CE; >0 -> BlobDiceCELoss
     TRIALS_BLOB_ADDITIVE: bool = False  # If True: global_l + blob_weight * blob_l (full background suppression)
+    TRIALS_TOPK_CE_PERCENT: float = 100.0  # <100 enables online hard-negative TopK CE mining (e.g. 10.0)
     TRIALS_V_MEDIAN_MM3: float = 1532.0  # Empirical median lesion volume (1532.17 mm^3) from 80-case TriALS audit
     TRIALS_CT_CHANNELS: int = 3  # Only augment CT channels (protects optional Ch3 Liver SDM)
     TRIALS_OVERSAMPLE_FG: float | None = None  # Optional override for oversample_foreground_percent
@@ -58,7 +59,7 @@ class _TriALSBaseTrainer(nnUNetTrainer):  # type: ignore[misc, valid-type]
             self.oversample_foreground_percent = float(self.TRIALS_OVERSAMPLE_FG)
 
     def _build_loss(self):
-        if self.TRIALS_BLOB_WEIGHT <= 0.0:
+        if self.TRIALS_BLOB_WEIGHT <= 0.0 and self.TRIALS_TOPK_CE_PERCENT >= 100.0:
             return super()._build_loss()
 
         base_loss = BlobDiceCELoss(
@@ -69,6 +70,7 @@ class _TriALSBaseTrainer(nnUNetTrainer):  # type: ignore[misc, valid-type]
             roi_margin=6,
             ignore_label=self.label_manager.ignore_label,
             additive_blob=self.TRIALS_BLOB_ADDITIVE,
+            topk_ce_percent=self.TRIALS_TOPK_CE_PERCENT,
         )
         if self.enable_deep_supervision and DeepSupervisionWrapper is not None:
             ds_scales = self._get_deep_supervision_scales()
@@ -333,6 +335,32 @@ class nnUNetTrainer_TriALS_InstVolBlobRawAdd_250ep(_TriALSBaseTrainer):
     TRIALS_SAMPLING_MODE = "inv_sqrt_vol"
     TRIALS_BLOB_WEIGHT = 0.5
     TRIALS_BLOB_ADDITIVE = True
+
+
+class nnUNetTrainer_TriALS_InstVolBlobTopK10_250ep(_TriALSBaseTrainer):
+    """Multi-window + OODAug + inv-sqrt sampling + convex Blob (0.5) + TopK-10% hard-negative CE."""
+
+    TRIALS_NUM_EPOCHS = 250
+    TRIALS_USE_OOD_AUG = True
+    TRIALS_SAMPLING_MODE = "inv_sqrt_vol"
+    TRIALS_BLOB_WEIGHT = 0.50
+    TRIALS_TOPK_CE_PERCENT = 10.0
+
+
+class nnUNetTrainer_TriALS_InstVolRawTopK10_250ep(_TriALSBaseTrainer):
+    """Raw HU CT + inv-sqrt sampling + soft convex Blob (0.25) + TopK-10% hard-negative CE."""
+
+    TRIALS_NUM_EPOCHS = 250
+    TRIALS_SAMPLING_MODE = "inv_sqrt_vol"
+    TRIALS_BLOB_WEIGHT = 0.25
+    TRIALS_TOPK_CE_PERCENT = 10.0
+
+
+class nnUNetTrainer_TriALS_TopK10_250ep(_TriALSBaseTrainer):
+    """Controlled baseline + TopK-10% hard-negative CE (no Blob Loss) for precision ablation."""
+
+    TRIALS_NUM_EPOCHS = 250
+    TRIALS_TOPK_CE_PERCENT = 10.0
 
 
 class nnUNetTrainer_TriALS_InstVolBlob_FT250ep(_TriALSBaseTrainer):
