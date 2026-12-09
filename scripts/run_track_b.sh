@@ -2,7 +2,9 @@
 # Track B (Pretrained 3D Foundation Models + TotalSegmentator Liver-ROI SDM) +
 # Tier-0 (Official TriALS 4-Phase 320-Scan Self-Auxiliary Pretraining) 4xB40 Pipeline.
 #
-# Completely isolated Dataset IDs (503, 504, 505, 506) & results/eval folders (`eval_trackb`)
+# Completely isolated venous-only Dataset IDs (503, 504, 505) & results/eval folders (`eval_trackb`)
+# TA ruling (2026-12-09): Public pretrained weights + TotalSegmentator liver cropping APPROVED;
+# non-venous CT phases (arterial/delayed/non-contrast) DISALLOWED — strictly venous-only!
 # so it safely runs in parallel with Track A jobs without any write conflict!
 # Every cropped model is losslessly uncropped back to the FULL native TriALS CT grid before
 # calling unmodified official `vendor/trials_eval/evaluate.py`.
@@ -173,15 +175,7 @@ if (( TS_READY == 1 )); then
   fi
 fi
 
-echo "========== [STEP 3B] Preparing Tier-0 4-Phase Dataset506 (320 symlinked scans, patient-grouped) =========="
-python "$REPO_ROOT/scripts/prepare_multiphase.py" \
-  --trials-dir "$TRIALS_DATA_DIR" --nnunet-raw "$nnUNet_raw" --splits-json "$SPLITS"
-if [[ ! -f "$nnUNet_preprocessed/Dataset506_TriALS_4Phase_Raw/.done_resenc" ]]; then
-  nnUNetv2_plan_and_preprocess -d 506 -c 3d_fullres -np 16 -pl nnUNetPlannerResEncM
-  cp -f "$nnUNet_raw/Dataset506_TriALS_4Phase_Raw/splits_multiphase.json" \
-        "$nnUNet_preprocessed/Dataset506_TriALS_4Phase_Raw/splits_final.json"
-  touch "$nnUNet_preprocessed/Dataset506_TriALS_4Phase_Raw/.done_resenc"
-fi
+# [TA ruling 2026-12-09] Non-venous CT phases are strictly disallowed; only venous-phase data is used.
 
 echo "========== [STEP 3C] Preparing Dataset505 (symlinked raw CT) & Probing MIC-DKFZ/nnFoundation =========="
 DS505="$nnUNet_raw/Dataset505_TriALS_Venous_SSL"
@@ -366,14 +360,13 @@ else
   CMD2="bash '$REPO_ROOT/scripts/03_run_ablation.sh' M5_ResEncL_mw_topk10"
 fi
 
-# Slot 3: nnFoundationCNN on Liver-Cropped 504 (or scratch ResEnc-L cropped raw!) -> then Tier-0 4-Phase (320 scans!) ResEnc-M raw -> venous FT!
-T0_CMD="nnUNetv2_train 506 3d_fullres 0 -tr nnUNetTrainer_TriALS_InstVolRaw_250ep -p nnUNetResEncUNetMPlans --npz && nnUNetv2_train 506 3d_fullres 0 -tr nnUNetTrainer_TriALS_250ep -p nnUNetResEncUNetMPlans --npz"
+# Slot 3: Venous-only Liver-Cropped Raw HU (Dataset504) ResEnc-L (strictly venous-phase!)
 if (( NNF_CNN_LIVER_READY == 1 )); then
-  CMD3="($TRAIN_PT_BIN 504 3d_fullres 0 -tr $PT_TRAINER -p $NNF_CNN_LIVER_PLANS --npz || nnUNetv2_train 504 3d_fullres 0 -tr nnUNetTrainer_TriALS_InstVolRaw_250ep -p nnUNetResEncUNetLPlans --npz) && $T0_CMD"
+  CMD3="($TRAIN_PT_BIN 504 3d_fullres 0 -tr $PT_TRAINER -p $NNF_CNN_LIVER_PLANS --npz || nnUNetv2_train 504 3d_fullres 0 -tr nnUNetTrainer_TriALS_InstVolRaw_250ep -p nnUNetResEncUNetLPlans --npz)"
 elif (( TS_READY == 1 )); then
-  CMD3="nnUNetv2_train 504 3d_fullres 0 -tr nnUNetTrainer_TriALS_InstVolRaw_250ep -p nnUNetResEncUNetLPlans --npz && $T0_CMD"
+  CMD3="nnUNetv2_train 504 3d_fullres 0 -tr nnUNetTrainer_TriALS_InstVolRaw_250ep -p nnUNetResEncUNetLPlans --npz"
 else
-  CMD3="$T0_CMD"
+  CMD3="bash '$REPO_ROOT/scripts/03_run_ablation.sh' M5_ResEncL_raw_b025"
 fi
 
 echo "========== [STEP 4] Launching 4-GPU Track B + Tier-0 Training =========="
@@ -432,8 +425,8 @@ for ds_id in 503 504; do
   done
 done
 
-# Evaluate Dataset505 (nnFoundationCNN/ViT full CT) & Dataset506 (Tier-0 4-phase) directly on full native GT!
-for ds_id in 505 506; do
+# Evaluate Dataset505 (nnFoundationCNN/ViT full venous CT) directly on full native GT!
+for ds_id in 505; do
   ds_dir="$(ls -d "$nnUNet_results/Dataset${ds_id}_"* 2>/dev/null | head -n 1 || true)"
   [[ -n "$ds_dir" ]] || continue
   for sj in "$ds_dir"/*/fold_0/validation/summary.json; do

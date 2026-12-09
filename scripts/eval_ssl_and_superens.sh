@@ -110,14 +110,16 @@ for sj in "$RES_SSL/Dataset507_TriALS_LiverRaw_SSL"/*/fold_0/validation/summary.
 done
 
 echo "========== [3] Cross-Paradigm Track-B Super-Ensembles (Fold 0) =========="
-# Auto-discover finished prob dirs
+# Auto-discover finished prob dirs (100% portal-venous-only!)
 P_SSL505_CNN="$(ls -d "$RES_SSL"/Dataset505_TriALS_Venous_SSL/PretrainedTrainer_TriALS_250ep__*nnFoundationCNN*__3d_fullres/fold_0/validation 2>/dev/null | head -n 1 || true)"
+P_SSL505_BLOB="$(ls -d "$RES_SSL"/Dataset505_TriALS_Venous_SSL/PretrainedTrainer_TriALS_Blob025_250ep__*nnFoundationCNN*__3d_fullres/fold_0/validation 2>/dev/null | head -n 1 || true)"
 P_SSL507_CNN="$(ls -d "$EVAL_SSL"/uncropped/DS507__PretrainedTrainer_TriALS_250ep__*nnFoundationCNN*__3d_fullres 2>/dev/null | head -n 1 || true)"
 P_SSL507_BLOB="$(ls -d "$EVAL_SSL"/uncropped/DS507__PretrainedTrainer_TriALS_Blob025_250ep__*nnFoundationCNN*__3d_fullres 2>/dev/null | head -n 1 || true)"
+P_SSL507_BLOB50="$(ls -d "$EVAL_SSL"/uncropped/DS507__PretrainedTrainer_TriALS_Blob050_250ep__*nnFoundationCNN*__3d_fullres 2>/dev/null | head -n 1 || true)"
+P_SSL507_TOPK="$(ls -d "$EVAL_SSL"/uncropped/DS507__PretrainedTrainer_TriALS_Blob025_TopK10_250ep__*nnFoundationCNN*__3d_fullres 2>/dev/null | head -n 1 || true)"
 P_SSL507_VIT="$(ls -d "$EVAL_SSL"/uncropped/DS507__PretrainedTrainer_Primusx*__*nnFoundationViT*__3d_fullres 2>/dev/null | head -n 1 || true)"
 P_TB503_L="$(ls -d "$TRIALS_WORK_DIR"/eval_trackb/uncropped/DS503__*ResEncUNetL* 2>/dev/null | head -n 1 || true)"
 P_TB504_L="$(ls -d "$TRIALS_WORK_DIR"/eval_trackb/uncropped/DS504__*ResEncUNetL* 2>/dev/null | head -n 1 || true)"
-P_T0_506="$(ls -d "$RES_A"/Dataset506_TriALS_4Phase_Raw/nnUNetTrainer_TriALS_InstVolRaw_250ep__*__3d_fullres/fold_0/validation 2>/dev/null | head -n 1 || true)"
 P_A_RAW025="$RES_A/Dataset501_TriALS_Venous/nnUNetTrainer_TriALS_BlobRaw025_250ep__nnUNetResEncUNetLPlans__3d_fullres/fold_0/validation"
 P_A_MW05="$RES_A/Dataset502_TriALS_Venous_MW/nnUNetTrainer_TriALS_InstVolBlob_250ep__nnUNetResEncUNetLPlans__3d_fullres/fold_0/validation"
 P_A_B2L="$RES_A/Dataset501_TriALS_Venous/nnUNetTrainer_TriALS_250ep__nnUNetResEncUNetLPlans__3d_fullres/fold_0/validation"
@@ -186,11 +188,14 @@ run_f0_ens hybrid "TB_503L_504L_hyb"         equal "$P_TB503_L" "$P_TB504_L"
 run_f0_ens arith  "TB_503L_504L_W4raw_W4mw"  equal "$P_TB503_L" "$P_TB504_L" "$P_A_RAW025" "$P_A_MW05"
 run_f0_ens hybrid "TB_503L_504L_W4raw_W4mw_hyb" equal "$P_TB503_L" "$P_TB504_L" "$P_A_RAW025" "$P_A_MW05"
 
-# Pure SSL nnFoundationCNN ensembles
+# Pure SSL nnFoundationCNN ensembles (Wave 4 + Wave 5)
 run_f0_ens arith  "SSL_505_507"              equal "$P_SSL505_CNN" "$P_SSL507_CNN"
 run_f0_ens arith  "SSL_507_507blob"          equal "$P_SSL507_CNN" "$P_SSL507_BLOB"
 run_f0_ens arith  "SSL_505_507_507blob"      equal "$P_SSL505_CNN" "$P_SSL507_CNN" "$P_SSL507_BLOB"
 run_f0_ens hybrid "SSL_505_507_507blob_hyb"  equal "$P_SSL505_CNN" "$P_SSL507_CNN" "$P_SSL507_BLOB"
+run_f0_ens arith  "SSL_6m_all_cnn"           equal "$P_SSL505_CNN" "$P_SSL505_BLOB" "$P_SSL507_CNN" "$P_SSL507_BLOB" "$P_SSL507_BLOB50" "$P_SSL507_TOPK"
+run_f0_ens hybrid "SSL_6m_all_cnn_hyb"       equal "$P_SSL505_CNN" "$P_SSL505_BLOB" "$P_SSL507_CNN" "$P_SSL507_BLOB" "$P_SSL507_BLOB50" "$P_SSL507_TOPK"
+run_f0_ens arith  "SSL_4m_blob_suite"        equal "$P_SSL505_BLOB" "$P_SSL507_BLOB" "$P_SSL507_BLOB50" "$P_SSL507_TOPK"
 
 # Cross-Paradigm SSL + Liver-ROI SDM/Raw
 run_f0_ens arith  "SUPER_SSL3_503L_504L"     equal "$P_SSL505_CNN" "$P_SSL507_CNN" "$P_SSL507_BLOB" "$P_TB503_L" "$P_TB504_L"
