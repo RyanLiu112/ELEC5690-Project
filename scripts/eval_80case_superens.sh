@@ -239,8 +239,11 @@ run_oof80_ens() {
 }
 
 # Pure Track-B SSL / Liver-ROI 80-case pairs
+run_oof80_ens arith  "SSL507b025_SSL505plain"          equal     SSL507_CNN_Blob025 SSL505_CNN_Plain
+run_oof80_ens hybrid "SSL507b025_SSL505plain_hyb"      equal     SSL507_CNN_Blob025 SSL505_CNN_Plain
 run_oof80_ens arith  "SSL507b025_SSL505b025"           equal     SSL507_CNN_Blob025 SSL505_CNN_Blob025
 run_oof80_ens hybrid "SSL507b025_SSL505b025_hyb"       equal     SSL507_CNN_Blob025 SSL505_CNN_Blob025
+run_oof80_ens arith  "SSL507b025_SSL505plain_SSL505b025" equal   SSL507_CNN_Blob025 SSL505_CNN_Plain SSL505_CNN_Blob025
 run_oof80_ens arith  "SSL507b025_SSL507b050"           equal     SSL507_CNN_Blob025 SSL507_CNN_Blob050
 run_oof80_ens hybrid "SSL507b025_SSL507b050_hyb"       equal     SSL507_CNN_Blob025 SSL507_CNN_Blob050
 run_oof80_ens arith  "SSL507b025_SSL507topk"           equal     SSL507_CNN_Blob025 SSL507_CNN_Blob025_TopK10
@@ -256,6 +259,11 @@ run_oof80_ens hybrid "SSL507b025_M5Lraw_M5Lb05_hyb"    equal     SSL507_CNN_Blob
 run_oof80_ens arith  "SSL507b025_M5Lraw_M5Lb05_wSSL2"  "2,1,1"   SSL507_CNN_Blob025 M5_ResEncL_raw_b025 M5_ResEncL_b05
 run_oof80_ens arith  "SSL507b025_M5Lraw_M5Lb05_M3"     equal     SSL507_CNN_Blob025 M5_ResEncL_raw_b025 M5_ResEncL_b05 M3
 run_oof80_ens hybrid "SSL507b025_M5Lraw_M5Lb05_M3_hyb" equal     SSL507_CNN_Blob025 M5_ResEncL_raw_b025 M5_ResEncL_b05 M3
+run_oof80_ens arith  "GRAND80_SSL507_SSL505plain_M5raw_M5mw"     equal       SSL507_CNN_Blob025 SSL505_CNN_Plain M5_ResEncL_raw_b025 M5_ResEncL_b05
+run_oof80_ens hybrid "GRAND80_SSL507_SSL505plain_M5raw_M5mw_hyb" equal       SSL507_CNN_Blob025 SSL505_CNN_Plain M5_ResEncL_raw_b025 M5_ResEncL_b05
+run_oof80_ens arith  "GRAND80_SSL507_SSL505plain_M5raw_M5mw_w"   "2,1.5,1,1" SSL507_CNN_Blob025 SSL505_CNN_Plain M5_ResEncL_raw_b025 M5_ResEncL_b05
+run_oof80_ens arith  "GRAND80_SSL3_M5raw_M5mw"                   equal       SSL507_CNN_Blob025 SSL505_CNN_Plain SSL505_CNN_Blob025 M5_ResEncL_raw_b025 M5_ResEncL_b05
+run_oof80_ens hybrid "GRAND80_SSL3_M5raw_M5mw_hyb"               equal       SSL507_CNN_Blob025 SSL505_CNN_Plain SSL505_CNN_Blob025 M5_ResEncL_raw_b025 M5_ResEncL_b05
 run_oof80_ens arith  "GRAND80_SSL507_SSL505_M5raw_M5mw"     equal       SSL507_CNN_Blob025 SSL505_CNN_Blob025 M5_ResEncL_raw_b025 M5_ResEncL_b05
 run_oof80_ens hybrid "GRAND80_SSL507_SSL505_M5raw_M5mw_hyb" equal       SSL507_CNN_Blob025 SSL505_CNN_Blob025 M5_ResEncL_raw_b025 M5_ResEncL_b05
 run_oof80_ens arith  "GRAND80_SSL507_SSL505_M5raw_M5mw_w"   "2,1.5,1,1" SSL507_CNN_Blob025 SSL505_CNN_Blob025 M5_ResEncL_raw_b025 M5_ResEncL_b05
