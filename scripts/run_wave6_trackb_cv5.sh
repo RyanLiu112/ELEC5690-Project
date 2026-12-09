@@ -184,6 +184,85 @@ for idx in "${!SLOT_ARR[@]}"; do
   echo "  -> slot $idx | GPU $idx | pid=${PIDS[$idx]} | $spec | log=$lf"
 done
 
+# Immediately publish any already-completed Fold-0 SUPERENS + 80-case OOF tables while GPUs warm up (~5s)!
+"$EVAL_PY" - <<'PY' || true
+import os
+from pathlib import Path
+from trials_g02.eval.official_eval import compute_course_ranks, parse_official_metrics_csv
+
+work = Path(os.environ["TRIALS_WORK_DIR"])
+cols = [
+    ("lesion_dice_per_case", "Dice/c"),
+    ("lesion_dice", "LesDice"),
+    ("lesion_precision", "Prec>.5"),
+    ("lesion_precision_greater_zero", "Prec>0"),
+    ("lesion_recall", "Rec>.5"),
+    ("lesion_recall_greater_zero", "Rec>0"),
+]
+
+# 1) Fold-0 Track-B + SSL + Super-Ensemble Summary
+methods = {}
+for base_name in ("eval_ssl", "eval_superens", "eval_trackb"):
+    bd = work / base_name
+    if bd.exists():
+        for mcsv in sorted(bd.rglob("metrics.csv")):
+            label = f"{base_name}/" + "/".join(mcsv.relative_to(bd).parts[:-1])
+            try:
+                methods[label] = parse_official_metrics_csv(mcsv)
+            except Exception:
+                pass
+for k, rel in (
+    ("[TrackA] B0_raw", "eval_ablation/B0_fold0/official/metrics.csv"),
+    ("[TrackA] B1_raw", "eval_ablation/B1_fold0/official/metrics.csv"),
+    ("[TrackA] M5L_raw_b025_v2", "eval_ablation/M5_ResEncL_raw_b025_fold0/hysteresis_v2_innercv/nested_oof_official_metrics/metrics.csv"),
+    ("[TrackA] M5L_b05_v2", "eval_ablation/M5_ResEncL_b05_fold0/hysteresis_v2_innercv/nested_oof_official_metrics/metrics.csv"),
+    ("[TrackA] ENS_5m_v3 (#1)", "eval_ablation/ENS_M5Lraw_M5Lrawb025_M5Lb05_B2L_M3_fold0/calibrated_v3/nested_oof_official_metrics/metrics.csv"),
+):
+    p = work / rel
+    if p.exists():
+        methods[k] = parse_official_metrics_csv(p)
+if methods:
+    ranked = compute_course_ranks(methods)
+    lines = [
+        f">>> [INSTANT SNAPSHOT] Track-B SSL + Super-Ensemble Top 40 ({len(ranked)} Fold-0 Runs)",
+        "| # | Run | " + " | ".join(h for _, h in cols) + " | Mean6 | MeanRank |",
+        "| ---: | :--- | " + " | ".join("---:" for _ in cols) + " | ---: | ---: |",
+    ]
+    for i, (name, vals) in enumerate(ranked.items(), start=1):
+        m6 = sum(vals[k] for k, _ in cols) / 6.0
+        lines.append(f"| {i} | `{name}` | " + " | ".join(f"{vals[k]:.4f}" for k, _ in cols) + f" | {m6:.4f} | {vals['mean_rank']:.3f} |")
+    full_txt = "\n".join(lines) + "\n"
+    (work / "SUPERENS_SUMMARY.md").write_text(full_txt, encoding="utf-8")
+    print("\n".join(lines[:43]))
+
+# 2) Current 80-Case 5-Fold OOF Summary
+eval_root = work / "eval"
+m80 = {}
+if eval_root.exists():
+    for mcsv in sorted(eval_root.rglob("metrics.csv")):
+        pcsv = mcsv.parent / "per_case_metrics.csv"
+        if pcsv.exists() and sum(1 for _ in pcsv.open("r", encoding="utf-8")) < 80:
+            continue
+        rel = "/".join(mcsv.relative_to(eval_root).parts[:-1])
+        try:
+            m80[rel] = parse_official_metrics_csv(mcsv)
+        except Exception:
+            pass
+if m80:
+    ranked80 = compute_course_ranks(m80)
+    lines80 = [
+        f">>> [INSTANT SNAPSHOT] Full 80-Case 5-Fold OOF ({len(ranked80)} Runs)",
+        "| # | Run | " + " | ".join(h for _, h in cols) + " | Mean6 | MeanRank |",
+        "| ---: | :--- | " + " | ".join("---:" for _ in cols) + " | ---: | ---: |",
+    ]
+    for i, (name, vals) in enumerate(ranked80.items(), start=1):
+        m6 = sum(vals[k] for k, _ in cols) / 6.0
+        lines80.append(f"| {i} | `{name}` | " + " | ".join(f"{vals[k]:.4f}" for k, _ in cols) + f" | {m6:.4f} | {vals['mean_rank']:.3f} |")
+    full80 = "\n".join(lines80) + "\n"
+    (work / "OOF80_GRAND_SUMMARY.md").write_text(full80, encoding="utf-8")
+    print("\n".join(lines80[:48]))
+PY
+
 # 3. Background spare-CPU watcher (Fold-0 SSL + 80-Case Grand OOF!)
 CPU_EVAL_LOG="$LOG_DIR/${TAG}_bg_cpueval_${ts}.log"
 CPU_EVAL_PID=""
