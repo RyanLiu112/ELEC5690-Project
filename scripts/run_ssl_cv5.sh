@@ -100,12 +100,16 @@ run_fold_with_retry() {
   fi
 }
 
-# Launch missing folds (prioritize folds 1,2,3,4 on GPUs 0,1,2,3; then fold 0 if missing)
+# Launch missing folds (respects optional FOLDS_LIST="1 2 3" and auto-detects visible GPU count!)
+NGPU="$(python -c "import torch; print(max(1, torch.cuda.device_count()))")"
+TARGET_FOLDS="${FOLDS_LIST:-1 2 3 4 0}"
+echo "[SSL-CV5 $TAG] Visible GPUs=$NGPU | Target folds: $TARGET_FOLDS"
+
 PIDS=()
 LOGS=()
 FOLDS=()
 g=0
-for fold in 1 2 3 4 0; do
+for fold in $TARGET_FOLDS; do
   fdir="$RES_CFG/fold_${fold}"
   if [[ -f "$fdir/validation/summary.json" ]] && (( $(ls -1 "$fdir/validation"/*.npz 2>/dev/null | wc -l || true) >= 16 )); then
     echo "[SSL-CV5 $TAG] fold_${fold} already DONE."
@@ -116,12 +120,12 @@ for fold in 1 2 3 4 0; do
   FOLDS+=("$fold")
   run_fold_with_retry "$fold" "$g" >"$lf" 2>&1 &
   PIDS+=("$!")
-  g=$(( (g + 1) % 4 ))
-  if (( ${#PIDS[@]} == 4 )); then
+  g=$(( (g + 1) % NGPU ))
+  if (( ${#PIDS[@]} == NGPU )); then
     while true; do
       alive=0
       for pid in "${PIDS[@]}"; do kill -0 "$pid" 2>/dev/null && alive=$((alive + 1)); done
-      echo "--- [HEARTBEAT $(date -u '+%H:%M:%S UTC') | sslcv5:$TAG | alive=$alive/4] ---"
+      echo "--- [HEARTBEAT $(date -u '+%H:%M:%S UTC') | sslcv5:$TAG | alive=$alive/$NGPU] ---"
       nvidia-smi --query-gpu=index,utilization.gpu,memory.used,memory.total,temperature.gpu --format=csv,noheader 2>/dev/null || true
       for i in "${!PIDS[@]}"; do
         st="DONE"; kill -0 "${PIDS[$i]}" 2>/dev/null && st="RUN "
@@ -186,8 +190,8 @@ n_nii="$(ls -1 "$OOF_RAW"/TriALS-*.nii.gz 2>/dev/null | wc -l || true)"
 n_npz="$(ls -1 "$OOF_PROB"/TriALS-*.npz 2>/dev/null | wc -l || true)"
 echo "[SSL-CV5 $TAG] Pooled $n_nii .nii.gz and $n_npz .npz native-grid OOF cases."
 if (( n_nii < 80 )); then
-  echo "[ERROR] Expected 80 OOF cases, got $n_nii; stopping eval early."
-  exit 1
+  echo "[INFO] Pooled $n_nii/80 OOF cases so far (partial FOLDS_LIST run); skipping 80-case eval until all 5 folds complete."
+  exit 0
 fi
 
 "$EVAL_PY" -m trials_g02.eval.official_eval --splits-json "$SPLITS" \
