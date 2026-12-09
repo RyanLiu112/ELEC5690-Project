@@ -213,29 +213,7 @@ run_f0_ens arith  "SUPER_CNN_VIT_507"        equal "$P_SSL507_CNN" "$P_SSL507_BL
 run_f0_ens arith  "SUPER_3FAM_8m"            equal "$P_SSL505_CNN" "$P_SSL507_CNN" "$P_SSL507_BLOB" "$P_SSL507_VIT" "$P_TB503_L" "$P_TB504_L" "$P_A_RAW025" "$P_A_MW05"
 run_f0_ens hybrid "SUPER_3FAM_8m_hyb"        equal "$P_SSL505_CNN" "$P_SSL507_CNN" "$P_SSL507_BLOB" "$P_SSL507_VIT" "$P_TB503_L" "$P_TB504_L" "$P_A_RAW025" "$P_A_MW05"
 
-echo "========== [4] Leak-Free 80-Case OOF 3D CC FP Reranker Ablations =========="
-for odir in "$TRIALS_WORK_DIR"/eval/*/oof_probs "$TRIALS_WORK_DIR"/eval/ENS_OOF_*/probs_fused; do
-  [[ -d "$odir" ]] || continue
-  (( $(ls -1 "$odir"/*.npz 2>/dev/null | wc -l || true) >= 80 )) || continue
-  parent="$(dirname "$odir")"
-  tag="$(basename "$parent")"
-  rout="$parent/cc_reranker_80oof"
-  [[ -f "$rout/reranker_summary.json" ]] && continue
-  extra_args=(--ct-dir "$CT501" --ablate)
-  (( have_liver == 1 )) && extra_args+=(--liver-dir "$LIVER_DIR")
-  if [[ -f "$parent/ensemble_meta.json" ]]; then
-    mapfile -t mdirs < <("$EVAL_PY" -c "import json; print('\n'.join(json.load(open('$parent/ensemble_meta.json'))['prob_dirs']))" 2>/dev/null || true)
-    if (( ${#mdirs[@]} >= 2 )); then
-      extra_args+=(--member-prob-dirs "${mdirs[@]}")
-    fi
-  fi
-  echo "[CC-Reranker 80 OOF] Running on $tag ..."
-  "$EVAL_PY" "$REPO_ROOT/scripts/eval_cc_reranker.py" \
-    --prob-dir "$odir" --gt-dir "$GT501" --splits-json "$SPLITS" \
-    --tau-grow 0.25 --min-seed 0.45 "${extra_args[@]}" --out-dir "$rout" || true
-done
-
-echo "========== [5] Writing Ranked SUPERENS_SUMMARY.md =========="
+echo "========== [4] Writing Ranked SUPERENS_SUMMARY.md =========="
 "$EVAL_PY" - <<'PY'
 import os
 from pathlib import Path
@@ -288,4 +266,26 @@ if methods:
     print(txt)
     (work / "SUPERENS_SUMMARY.md").write_text(txt, encoding="utf-8")
 PY
+
+echo "========== [5] Leak-Free 80-Case OOF 3D CC FP Reranker Ablations =========="
+for odir in "$TRIALS_WORK_DIR"/eval/*/oof_probs "$TRIALS_WORK_DIR"/eval/ENS_OOF_*/probs_fused; do
+  [[ -d "$odir" ]] || continue
+  (( $(ls -1 "$odir"/*.npz 2>/dev/null | wc -l || true) >= 80 )) || continue
+  parent="$(dirname "$odir")"
+  tag="$(basename "$parent")"
+  rout="$parent/cc_reranker_80oof"
+  [[ -f "$rout/reranker_summary.json" ]] && continue
+  extra_args=(--ct-dir "$CT501" --ablate)
+  (( have_liver == 1 )) && extra_args+=(--liver-dir "$LIVER_DIR")
+  if [[ -f "$parent/ensemble_meta.json" ]]; then
+    mapfile -t mdirs < <("$EVAL_PY" -c "import json; print('\n'.join(json.load(open('$parent/ensemble_meta.json'))['prob_dirs']))" 2>/dev/null || true)
+    if (( ${#mdirs[@]} >= 2 )); then
+      extra_args+=(--member-prob-dirs "${mdirs[@]}")
+    fi
+  fi
+  echo "[CC-Reranker 80 OOF] Running on $tag ..."
+  "$EVAL_PY" "$REPO_ROOT/scripts/eval_cc_reranker.py" \
+    --prob-dir "$odir" --gt-dir "$GT501" --splits-json "$SPLITS" \
+    --tau-grow 0.25 --min-seed 0.45 "${extra_args[@]}" --out-dir "$rout" || true
+done
 echo "========== [EVAL SSL & SUPERENS DONE] $(date -u '+%Y-%m-%d %H:%M:%S UTC') =========="
