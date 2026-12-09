@@ -17,6 +17,7 @@ mkdir -p "$MPLCONFIGDIR"
 
 EVAL_PY="/opt/trials_venv/bin/python"
 [[ -x "$EVAL_PY" ]] || EVAL_PY="$(command -v python3)"
+EW="${EVAL_WORKERS:-8}"
 
 SPLITS="$REPO_ROOT/artifacts/splits_5fold.json"
 GT501="$TRIALS_WORK_DIR/nnUNet_raw/Dataset501_TriALS_Venous/labelsTr"
@@ -48,7 +49,7 @@ eval_single_fold0() {
     if ls "$vdir"/*.npz >/dev/null 2>&1 && [[ ! -f "$ob/calibrated_${preset}/nested_oof_official_metrics/metrics.csv" ]]; then
       echo "[Calibrate $preset] $tag"
       "$EVAL_PY" -m trials_g02.postprocess.calibrate --splits "$SPLITS" --fold 0 --inner-k 4 \
-        --grid-preset "$preset" --workers 12 --prob-dir "$vdir" --gt-dir "$GT501" \
+        --grid-preset "$preset" --workers "$EW" --prob-dir "$vdir" --gt-dir "$GT501" \
         --out-dir "$ob/calibrated_${preset}" || true
       "$EVAL_PY" -m trials_g02.eval.diagnostics --splits-json "$SPLITS" --fold 0 \
         --pred-dir "$ob/calibrated_${preset}/nested_oof_predictions" --gt-dir "$GT501" \
@@ -166,12 +167,12 @@ run_f0_ens() {
     "$EVAL_PY" "$REPO_ROOT/scripts/eval_ensemble.py" \
       --prob-dirs "${dirs[@]}" "${w_args[@]}" --fusion "$fusion" \
       --splits-json "$SPLITS" --fold 0 --gt-dir "$GT501" --out-dir "$out" \
-      --save-probs --workers 12 || true
+      --save-probs --workers "$EW" || true
   fi
   for preset in v2 v3; do
     if [[ -d "$out/probs_fused" && ! -f "$out/calibrated_${preset}/nested_oof_official_metrics/metrics.csv" ]]; then
       "$EVAL_PY" -m trials_g02.postprocess.calibrate --splits "$SPLITS" --fold 0 --inner-k 4 \
-        --grid-preset "$preset" --workers 12 --prob-dir "$out/probs_fused" --gt-dir "$GT501" \
+        --grid-preset "$preset" --workers "$EW" --prob-dir "$out/probs_fused" --gt-dir "$GT501" \
         --out-dir "$out/calibrated_${preset}" || true
     fi
   done

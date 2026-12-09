@@ -89,7 +89,7 @@ if bad:
 print("  [AUDIT OK] 100% of datasets on ByteNAS are strictly 80 portal-venous scans!")
 PY
 
-echo "========== [STEP 1] Immediate Uncrop & Official Eval of Finished 503/504 ResEnc-L + LiverGate =========="
+echo "========== [STEP 1] GPU-FIRST Mode: Deferring CPU-only eval/ensemble to spare cores AFTER GPUs hit 100%! =========="
 eval_tb_fold0() {
   local tag="$1" vdir="$2"
   [[ -f "$vdir/summary.json" ]] || return 0
@@ -105,7 +105,7 @@ eval_tb_fold0() {
     if ls "$vdir"/*.npz >/dev/null 2>&1 && [[ ! -f "$ob/calibrated_${preset}/nested_oof_official_metrics/metrics.csv" ]]; then
       echo "[TB Calibrate $preset] $tag"
       "$EVAL_PY" -m trials_g02.postprocess.calibrate --splits "$SPLITS" --fold 0 --inner-k 4 \
-        --grid-preset "$preset" --workers 16 --prob-dir "$vdir" --gt-dir "$GT501" \
+        --grid-preset "$preset" --workers 8 --prob-dir "$vdir" --gt-dir "$GT501" \
         --out-dir "$ob/calibrated_${preset}" || true
       "$EVAL_PY" -m trials_g02.eval.diagnostics --splits-json "$SPLITS" --fold 0 \
         --pred-dir "$ob/calibrated_${preset}/nested_oof_predictions" --gt-dir "$GT501" \
@@ -130,27 +130,7 @@ eval_tb_fold0() {
   fi
 }
 
-for ds_id in 503 504; do
-  ds_dir="$(ls -d "$nnUNet_raw/Dataset${ds_id}_"* 2>/dev/null | head -n 1 || true)"
-  [[ -n "$ds_dir" && -f "$ds_dir/liver_bboxes.json" ]] || continue
-  ds_base="$(basename "$ds_dir")"
-  for sj in "$RES_A/$ds_base"/*/fold_0/validation/summary.json; do
-    [[ -f "$sj" ]] || continue
-    vdir="$(dirname "$sj")"
-    ctag="$(basename "$(dirname "$(dirname "$vdir")")")"
-    unc="$TB_EVAL/uncropped/DS${ds_id}__${ctag}"
-    if [[ ! -f "$unc/summary.json" ]]; then
-      echo "[Uncrop $ds_id] $ctag -> $unc"
-      "$EVAL_PY" "$REPO_ROOT/scripts/uncrop_predictions.py" \
-        --src-dir "$vdir" --bbox-json "$ds_dir/liver_bboxes.json" \
-        --native-gt-dir "$GT501" --out-dir "$unc"
-    fi
-    eval_tb_fold0 "UNCROP_${ds_id}_${ctag}" "$unc"
-  done
-done
-
-# Run quick LiverGate + 503+504 ensembles + print immediate ranked table!
-bash "$REPO_ROOT/scripts/eval_ssl_and_superens.sh" || echo "[WARN] Early eval_ssl_and_superens returned non-zero; continuing to GPU launch."
+echo "  (503 & 504 ResEnc-L already uncropped & calibrated; CPU watcher launches alongside 4xB40 below!)"
 
 echo "========== [STEP 2] Registering Wave 5 Non-Conflicting PretrainedTrainer Subclasses =========="
 "$SSL_PY" - <<'PY'
@@ -331,6 +311,55 @@ for i in 0 1 2 3; do
   echo "  -> GPU $i | pid=${PIDS[$i]} | ${LOGS[$i]}"
 done
 
+# Background CPU auto-evaluator: uses spare cores (120 CPUs total!) while all 4xB40 GPUs run at 100%!
+# Triggers once at t=45s (503+504+W4 ensembles & M3 80-case CC reranker), and automatically re-triggers
+# whenever Job #8 or Job #10 writes a NEW `fold_0/validation/summary.json` (e.g. nnFoundationCNN @ ~17:52)!
+CPU_EVAL_LOG="$LOG_DIR/w5_bg_cpueval_${ts}.log"
+CPU_EVAL_PID=""
+LAST_SJ_SIG=""
+PRINTED_PASS=0
+
+maybe_launch_bg_cpueval() {
+  if [[ -n "$CPU_EVAL_PID" ]] && kill -0 "$CPU_EVAL_PID" 2>/dev/null; then
+    return 0
+  fi
+  if [[ -n "$CPU_EVAL_PID" && "$PRINTED_PASS" -eq 0 ]]; then
+    PRINTED_PASS=1
+    echo ">>> [BG-CPU-EVAL PASS FINISHED] Top 30 rows of SUPERENS_SUMMARY.md:"
+    head -n 36 "$TRIALS_WORK_DIR/SUPERENS_SUMMARY.md" 2>/dev/null || true
+    for rj in "$TRIALS_WORK_DIR"/eval/*/cc_reranker_80oof/reranker_summary.json; do
+      [[ -f "$rj" ]] && { echo ">>> [CC-RERANKER] $rj:"; cat "$rj"; }
+    done
+  fi
+  local cur_sig
+  cur_sig="$(find "$RES_SSL" "$RES_A/Dataset503_TriALS_Venous_MW_LiverSDM" "$RES_A/Dataset504_TriALS_Venous_Raw_LiverCrop" -name summary.json 2>/dev/null | sort | tr '\n' '|' || true)"
+  if [[ -z "$LAST_SJ_SIG" || "$cur_sig" != "$LAST_SJ_SIG" ]]; then
+    LAST_SJ_SIG="$cur_sig"
+    PRINTED_PASS=0
+    (
+      sleep 30
+      # Ensure 503M / any new 503/504 validations are uncropped too
+      for ds_id in 503 504; do
+        ds_dir="$(ls -d "$nnUNet_raw/Dataset${ds_id}_"* 2>/dev/null | head -n 1 || true)"
+        [[ -n "$ds_dir" && -f "$ds_dir/liver_bboxes.json" ]] || continue
+        ds_base="$(basename "$ds_dir")"
+        for sj in "$RES_A/$ds_base"/*/fold_0/validation/summary.json; do
+          [[ -f "$sj" ]] || continue
+          vdir="$(dirname "$sj")"
+          ctag="$(basename "$(dirname "$(dirname "$vdir")")")"
+          unc="$TB_EVAL/uncropped/DS${ds_id}__${ctag}"
+          [[ -f "$unc/summary.json" ]] || nice -n 10 "$EVAL_PY" "$REPO_ROOT/scripts/uncrop_predictions.py" \
+            --src-dir "$vdir" --bbox-json "$ds_dir/liver_bboxes.json" --native-gt-dir "$GT501" --out-dir "$unc" || true
+          eval_tb_fold0 "UNCROP_${ds_id}_${ctag}" "$unc" || true
+        done
+      done
+      EVAL_WORKERS=8 nice -n 10 bash "$REPO_ROOT/scripts/eval_ssl_and_superens.sh" || true
+    ) >>"$CPU_EVAL_LOG" 2>&1 &
+    CPU_EVAL_PID="$!"
+    echo "  [bg-cpu-eval] Started pass (pid=$CPU_EVAL_PID, log=$CPU_EVAL_LOG)"
+  fi
+}
+
 while true; do
   alive=0
   for pid in "${PIDS[@]}"; do kill -0 "$pid" 2>/dev/null && alive=$((alive + 1)); done
@@ -342,9 +371,15 @@ while true; do
     [[ -z "$ll" ]] && ll="$(tail -n 1 "${LOGS[$i]}" 2>/dev/null | cut -c1-220 || true)"
     echo "  [slot $i $st] $ll"
   done
+  maybe_launch_bg_cpueval
+  if [[ -n "$CPU_EVAL_PID" ]] && kill -0 "$CPU_EVAL_PID" 2>/dev/null; then
+    cl="$(tail -n 1 "$CPU_EVAL_LOG" 2>/dev/null | cut -c1-180 || true)"
+    echo "  [bg-cpu RUN ] $cl"
+  fi
   (( alive == 0 )) && break
   sleep 120
 done
+[[ -n "$CPU_EVAL_PID" ]] && wait "$CPU_EVAL_PID" || true
 
 for i in 0 1 2 3; do
   if ! wait "${PIDS[$i]}"; then

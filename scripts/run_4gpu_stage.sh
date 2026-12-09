@@ -216,6 +216,21 @@ case "$STAGE" in
       "bash '$REPO_ROOT/scripts/03_run_ablation.sh' M5_ResEncL_raw_b05" \
       "bash '$REPO_ROOT/scripts/03_run_ablation.sh' M3_light && bash '$REPO_ROOT/scripts/03_run_ablation.sh' M3_raw && bash '$REPO_ROOT/scripts/03_run_ablation.sh' M3_raw_b05"
     ;;
+  cv5_train_only)
+    # Train remaining 4 folds (1, 2, 3, 4; also 0 if missing) in parallel across 4 GPUs
+    # WITHOUT blocking the GPUs on CPU-only calibration (prevents Merlin idle-GPU timeout!).
+    if (( $# == 0 )); then
+      echo "Usage: $0 cv5_train_only <EXP_KEY> [EXP_KEY_2 ...]" >&2
+      exit 1
+    fi
+    for exp_key in "$@"; do
+      run_parallel_4gpu "cv5_${exp_key}" \
+        "FOLDS='0 1' bash '$REPO_ROOT/scripts/04_run_5fold.sh' '$exp_key'" \
+        "FOLDS='2' bash '$REPO_ROOT/scripts/04_run_5fold.sh' '$exp_key'" \
+        "FOLDS='3' bash '$REPO_ROOT/scripts/04_run_5fold.sh' '$exp_key'" \
+        "FOLDS='4' bash '$REPO_ROOT/scripts/04_run_5fold.sh' '$exp_key'"
+    done
+    ;;
   cv5)
     # Train remaining 4 folds (1, 2, 3, 4; also 0 if missing) in parallel across 4 GPUs,
     # then run full 80-case pooled OOF evaluation + Nested 5-Fold CV v2 & v3 calibration!
