@@ -18,7 +18,7 @@ from typing import Tuple
 
 import nibabel as nib
 import numpy as np
-from scipy.ndimage import binary_dilation, distance_transform_edt
+from scipy.ndimage import binary_dilation, distance_transform_edt, label as cc_label
 
 
 def run_totalsegmentator_liver(
@@ -135,6 +135,45 @@ def gate_predictions_by_liver(
     iters = max(1, int(round(dilate_mm / max(float(min(spacing)), 0.5))))
     allowed = binary_dilation(liver_mask > 0, iterations=iters)
     return (pred_mask * allowed).astype(pred_mask.dtype, copy=False)
+
+
+def component_liver_gate(
+    pred_mask: np.ndarray,
+    liver_mask: np.ndarray,
+    spacing: Tuple[float, float, float],
+    dilate_mm: float = 10.0,
+    ds_factor: int = 2,
+) -> Tuple[np.ndarray, int, int]:
+    """Keep any 6-connected predicted component touching within `dilate_mm` of `liver_mask`.
+
+    Preserves exophytic/subcapsular hepatic tumors in full while eliminating detached
+    extra-hepatic false positives (renal cysts, spleen, stomach, bowel, lung bases).
+    """
+    pm = (pred_mask > 0).astype(np.uint8)
+    lm = liver_mask > 0
+    if not np.any(pm) or not np.any(lm):
+        return pm, 0, 0
+    comp, n_comp = cc_label(pm)
+    eff_ds = 1 if (ds_factor <= 1 or min(lm.shape) < 32) else int(ds_factor)
+    if eff_ds == 1:
+        sub_dist = distance_transform_edt(~lm, sampling=spacing).astype(np.float32)
+    else:
+        sub = lm[::eff_ds, ::eff_ds, ::eff_ds]
+        sub_sp = tuple(float(s) * eff_ds for s in spacing)
+        sub_dist = distance_transform_edt(~sub, sampling=sub_sp).astype(np.float32)
+    sx, sy, sz = sub_dist.shape
+    keep = np.zeros(n_comp + 1, dtype=bool)
+    kept_n = 0
+    for cid in range(1, n_comp + 1):
+        xs, ys, zs = np.nonzero(comp == cid)
+        ix = np.minimum(xs // eff_ds, sx - 1)
+        iy = np.minimum(ys // eff_ds, sy - 1)
+        iz = np.minimum(zs // eff_ds, sz - 1)
+        if float(sub_dist[ix, iy, iz].min()) <= float(dilate_mm):
+            keep[cid] = True
+            kept_n += 1
+    out = keep[comp].astype(np.uint8)
+    return out, int(n_comp), int(kept_n)
 
 
 def save_nifti_like(data: np.ndarray, ref_img: nib.Nifti1Image, out_path: Path) -> None:
