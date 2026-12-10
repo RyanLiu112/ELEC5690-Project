@@ -196,11 +196,21 @@ def _score_case_mask_fast(
 
     det_dices: List[float] = []
     if nd50 > 0:
-        for obj_id in np.unique(det_mask):
-            if obj_id == 0:
+        det_objs = find_objects(det_mask)
+        ref_objs = find_objects(mod_ref)
+        for obj_id, dslc in enumerate(det_objs, start=1):
+            if dslc is None:
                 continue
-            p_o = det_mask == obj_id
-            r_o = mod_ref == obj_id
+            rslc = ref_objs[obj_id - 1] if (obj_id - 1) < len(ref_objs) else None
+            if rslc is None:
+                det_dices.append(0.0)
+                continue
+            uslc = tuple(
+                slice(min(ds.start, rs.start), max(ds.stop, rs.stop))
+                for ds, rs in zip(dslc, rslc)
+            )
+            p_o = det_mask[uslc] == obj_id
+            r_o = mod_ref[uslc] == obj_id
             ps = int(np.count_nonzero(p_o))
             rs = int(np.count_nonzero(r_o))
             if ps > 0 and rs > 0:
@@ -283,7 +293,7 @@ def _evaluate_crop_all_configs_exact(
             continue
 
         slices = find_objects(comp)
-        comp_meta: List[Tuple[int, Tuple[slice, slice, slice], np.ndarray, float, float, float, int, np.ndarray]] = []
+        comp_meta: List[Tuple[int, Tuple[slice, slice, slice], np.ndarray, float, float, float, int, np.ndarray, int, bool]] = []
         for cid, slc in enumerate(slices, start=1):
             if slc is None:
                 continue
@@ -295,13 +305,63 @@ def _evaluate_crop_all_configs_exact(
             z_span = int(slc[z_axis].stop - slc[z_axis].start)
             sorted_probs = np.sort(sub_probs)  # ascending for O(log V) seed-voxel count via searchsorted
             filled = binary_fill_holes(sub_mask) if (fill_holes and sub_mask.size > 8) else sub_mask
-            comp_meta.append((cid, slc, filled, peak_prob, mean_prob, vol_mm3, z_span, sorted_probs))
+            filled_vox = int(np.count_nonzero(filled))
+            touches_gt = (gt_vox > 0) and bool(np.any(filled & (gt_labeled[slc] > 0)))
+            comp_meta.append((cid, slc, filled, peak_prob, mean_prob, vol_mm3, z_span, sorted_probs, filled_vox, touches_gt))
 
-        memo: Dict[Tuple[int, ...], Dict[str, Any]] = {(): empty_stat}
+        # Exact pure-FP fast-path: an isolated component that does not touch GT and whose 1-vox-padded
+        # bbox never intersects any other component can never merge or alter `detect_lesions`,
+        # contributing strictly (+filled_vox, +1 FP) in O(1) arithmetic (~100x faster on noisy scans!).
+        n_meta = len(comp_meta)
+        bboxes = [(s[0].start, s[0].stop, s[1].start, s[1].stop, s[2].start, s[2].stop) for _, s, *_ in comp_meta]
+        is_pure_fp = [False] * n_meta
+        for i in range(n_meta):
+            if comp_meta[i][9]:  # touches_gt
+                continue
+            ax0, ax1, ay0, ay1, az0, az1 = bboxes[i]
+            isolated = True
+            for j in range(n_meta):
+                if i == j:
+                    continue
+                bx0, bx1, by0, by1, bz0, bz1 = bboxes[j]
+                if (ax0 - 1 < bx1 and ax1 + 1 > bx0 and
+                    ay0 - 1 < by1 and ay1 + 1 > by0 and
+                    az0 - 1 < bz1 and az1 + 1 > bz0):
+                    isolated = False
+                    break
+            is_pure_fp[i] = isolated
+
+        # Tight sub-crop covering GT + all non-pure-FP components (dramatically shrinks 3D detect_lesions!)
+        if gt_vox > 0:
+            gt_objs = [s for s in find_objects(gt_labeled) if s is not None]
+            ax0 = min(s[0].start for s in gt_objs)
+            ax1 = max(s[0].stop for s in gt_objs)
+            ay0 = min(s[1].start for s in gt_objs)
+            ay1 = max(s[1].stop for s in gt_objs)
+            az0 = min(s[2].start for s in gt_objs)
+            az1 = max(s[2].stop for s in gt_objs)
+            for i in range(n_meta):
+                if not is_pure_fp[i]:
+                    bx0, bx1, by0, by1, bz0, bz1 = bboxes[i]
+                    ax0 = min(ax0, bx0); ax1 = max(ax1, bx1)
+                    ay0 = min(ay0, by0); ay1 = max(ay1, by1)
+                    az0 = min(az0, bz0); az1 = max(az1, bz1)
+            act_origin = (ax0, ay0, az0)
+            act_shape = (ax1 - ax0, ay1 - ay0, az1 - az0)
+            gt_act = np.ascontiguousarray(gt_labeled[ax0:ax1, ay0:ay1, az0:az1])
+        else:
+            act_origin = (0, 0, 0)
+            act_shape = g_crop.shape
+            gt_act = gt_labeled
+
+        # Cache (inter, act_vox, act_npred, nd0, nd50, det_dices) keyed strictly by active components!
+        active_memo: Dict[Tuple[int, ...], Tuple[int, int, int, int, int, List[float]]] = {
+            (): (0, 0, 0, 0, 0, [])
+        }
         for idx, cfg in items:
             seed_passed: List[int] = []
             max_seed_vol = 0.0
-            for m_i, (cid, _slc, _filled, peak_p, mean_p, vol_mm3, z_span, s_probs) in enumerate(comp_meta):
+            for m_i, (cid, _slc, _filled, peak_p, mean_p, vol_mm3, z_span, s_probs, _fv, _tg) in enumerate(comp_meta):
                 if peak_p < cfg.tau_seed:
                     continue
                 if cfg.min_seed_voxels > 1:
@@ -319,9 +379,11 @@ def _evaluate_crop_all_configs_exact(
                 if (cfg.min_rel_vol_ratio > 0.0 and max_seed_vol >= 50000.0)
                 else 0.0
             )
-            kept: List[int] = []
+            active_kept: List[int] = []
+            extra_fp = 0
+            extra_vox = 0
             for m_i in seed_passed:
-                _, _slc, _filled, peak_p, _mean_p, vol_mm3, z_span, _s_probs = comp_meta[m_i]
+                _, _slc, _filled, peak_p, _mean_p, vol_mm3, z_span, _s_probs, f_vox, _tg = comp_meta[m_i]
                 if rel_floor > 0.0 and vol_mm3 < rel_floor:
                     continue
                 can_rescue = (
@@ -334,17 +396,61 @@ def _evaluate_crop_all_configs_exact(
                         continue
                     if vol_mm3 < cfg.min_volume_mm3:
                         continue
-                kept.append(m_i)
-            k_key = tuple(kept)
-            res = memo.get(k_key)
-            if res is None:
-                pred_crop = np.zeros(g_crop.shape, dtype=np.uint8)
-                for m_i in kept:
+                if is_pure_fp[m_i]:
+                    extra_fp += 1
+                    extra_vox += f_vox
+                else:
+                    active_kept.append(m_i)
+
+            a_key = tuple(active_kept)
+            act_res = active_memo.get(a_key)
+            if act_res is None:
+                pred_act = np.zeros(act_shape, dtype=np.uint8)
+                ox, oy, oz = act_origin
+                for m_i in active_kept:
                     _, slc, filled, *_ = comp_meta[m_i]
-                    pred_crop[slc][filled] = 1
-                res = _score_case_mask_fast(pred_crop, gt_labeled, int(num_ref), gt_vox, detect_fn)
-                memo[k_key] = res
-            stats_out[idx] = res
+                    rslc = (
+                        slice(slc[0].start - ox, slc[0].stop - ox),
+                        slice(slc[1].start - oy, slc[1].stop - oy),
+                        slice(slc[2].start - oz, slc[2].stop - oz),
+                    )
+                    pred_act[rslc][filled] = 1
+                act_vox = int(np.count_nonzero(pred_act))
+                if act_vox == 0:
+                    act_res = (0, 0, 0, 0, 0, [])
+                else:
+                    st = _score_case_mask_fast(pred_act, gt_act, int(num_ref), gt_vox, detect_fn)
+                    inter_vox = int(np.count_nonzero((pred_act == 1) & (gt_act > 0))) if gt_vox > 0 else 0
+                    act_npred = int(st["tp0"] + st["fp0"])
+                    act_res = (inter_vox, act_vox, act_npred, int(st["tp0"]), int(st["tp50"]), st["det_dices"])
+                active_memo[a_key] = act_res
+
+            inter_vox, act_vox, act_npred, nd0, nd50, det_dices = act_res
+            tot_vox = act_vox + extra_vox
+            tot_pred = act_npred + extra_fp
+            if tot_vox == 0 and gt_vox == 0:
+                stats_out[idx] = empty_stat
+            elif tot_vox == 0:
+                stats_out[idx] = {
+                    "case_dice": 0.0,
+                    "tp0": 0, "fp0": 0, "fn0": int(num_ref),
+                    "tp50": 0, "fp50": 0, "fn50": int(num_ref),
+                    "det_dices": [],
+                }
+            elif gt_vox == 0:
+                stats_out[idx] = {
+                    "case_dice": 0.0,
+                    "tp0": 0, "fp0": tot_pred, "fn0": 0,
+                    "tp50": 0, "fp50": tot_pred, "fn50": 0,
+                    "det_dices": [],
+                }
+            else:
+                stats_out[idx] = {
+                    "case_dice": float((2.0 * inter_vox) / (tot_vox + gt_vox)),
+                    "tp0": nd0, "fp0": tot_pred - nd0, "fn0": int(num_ref) - nd0,
+                    "tp50": nd50, "fp50": tot_pred - nd50, "fn50": int(num_ref) - nd50,
+                    "det_dices": det_dices,
+                }
 
     return [s if s is not None else empty_stat for s in stats_out]
 
