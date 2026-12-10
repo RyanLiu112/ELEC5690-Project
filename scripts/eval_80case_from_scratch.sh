@@ -102,8 +102,24 @@ if d: print(d['dataset_name'], d['plans'], d['config'], d['trainer'])
 done
 
 # ------------------------------------------------------------------
-# 2. Pure From-Scratch Multi-Model 80-Case Ensembles (arith & hybrid)
+# 2. Pure From-Scratch Multi-Model 80-Case Ensembles (parallelized!)
 # ------------------------------------------------------------------
+MAX_PAR_ENS="${MAX_PAR_ENS:-4}"
+EW_ENS="${EW_ENS:-$(( EW / MAX_PAR_ENS ))}"
+(( EW_ENS < 4 )) && EW_ENS=4
+ENS_PIDS=()
+
+wait_ens_slot() {
+  while (( ${#ENS_PIDS[@]} >= MAX_PAR_ENS )); do
+    local next=()
+    for p in "${ENS_PIDS[@]}"; do
+      kill -0 "$p" 2>/dev/null && next+=("$p")
+    done
+    ENS_PIDS=("${next[@]}")
+    (( ${#ENS_PIDS[@]} >= MAX_PAR_ENS )) && sleep 5
+  done
+}
+
 run_scratch_ens() {
   local fusion="$1" name="$2" w_csv="$3"; shift 3
   local dirs=()
@@ -115,28 +131,41 @@ run_scratch_ens() {
     dirs+=("$pd")
   done
   local out="$TRIALS_WORK_DIR/eval/ENS_OOF_${name}"
+  # Skip launching a worker if already 100% complete
+  local need=0
+  [[ ! -f "$out/official_argmax/metrics.csv" ]] && need=1
+  for preset in $PRESETS; do
+    [[ ! -f "$out/calibrated_${preset}/nested_oof_official_metrics/metrics.csv" ]] && need=1
+  done
+  (( need == 0 )) && return 0
+
+  wait_ens_slot
   local w_args=()
   if [[ -n "$w_csv" && "$w_csv" != "equal" ]]; then
     IFS=',' read -r -a w_arr <<< "$w_csv"
     w_args=(--weights "${w_arr[@]}")
   fi
-  if [[ ! -f "$out/official_argmax/metrics.csv" ]]; then
-    echo "[80-OOF-ENS $name ($fusion, w=$w_csv)] Fusing ${#dirs[@]} models: $*"
-    "$EVAL_PY" "$REPO_ROOT/scripts/eval_ensemble.py" \
-      --prob-dirs "${dirs[@]}" "${w_args[@]}" --fusion "$fusion" \
-      --splits-json "$SPLITS" --gt-dir "$GT501" --out-dir "$out" \
-      --save-probs --workers "$EW" || true
-  fi
-  for preset in $PRESETS; do
-    if [[ -d "$out/probs_fused" && ! -f "$out/calibrated_${preset}/nested_oof_official_metrics/metrics.csv" ]]; then
-      echo "[80-OOF-ENS $name] Nested 5-fold 3D Hysteresis ($preset, workers=$EW)..."
-      "$EVAL_PY" -m trials_g02.postprocess.calibrate --splits "$SPLITS" --grid-preset "$preset" \
-        --workers "$EW" --prob-dir "$out/probs_fused" --gt-dir "$GT501" --out-dir "$out/calibrated_${preset}" || true
-      "$EVAL_PY" -m trials_g02.eval.diagnostics --splits-json "$SPLITS" \
-        --pred-dir "$out/calibrated_${preset}/nested_oof_predictions" \
-        --gt-dir "$GT501" --out-dir "$out/diagnostics_${preset}" || true
+  (
+    if [[ ! -f "$out/official_argmax/metrics.csv" ]]; then
+      echo "[80-OOF-ENS $name ($fusion, w=$w_csv, par=$MAX_PAR_ENS)] Fusing ${#dirs[@]} models: $*"
+      "$EVAL_PY" "$REPO_ROOT/scripts/eval_ensemble.py" \
+        --prob-dirs "${dirs[@]}" "${w_args[@]}" --fusion "$fusion" \
+        --splits-json "$SPLITS" --gt-dir "$GT501" --out-dir "$out" \
+        --save-probs --workers "$EW_ENS" || true
     fi
-  done
+    for preset in $PRESETS; do
+      if [[ -d "$out/probs_fused" && ! -f "$out/calibrated_${preset}/nested_oof_official_metrics/metrics.csv" ]]; then
+        echo "[80-OOF-ENS $name] Nested 5-fold 3D Hysteresis ($preset, workers=$EW_ENS)..."
+        "$EVAL_PY" -m trials_g02.postprocess.calibrate --splits "$SPLITS" --grid-preset "$preset" \
+          --workers "$EW_ENS" --prob-dir "$out/probs_fused" --gt-dir "$GT501" --out-dir "$out/calibrated_${preset}" || true
+        "$EVAL_PY" -m trials_g02.eval.diagnostics --splits-json "$SPLITS" \
+          --pred-dir "$out/calibrated_${preset}/nested_oof_predictions" \
+          --gt-dir "$GT501" --out-dir "$out/diagnostics_${preset}" || true
+      fi
+    done
+    echo "[80-OOF-ENS $name] COMPLETE!"
+  ) &
+  ENS_PIDS+=($!)
 }
 
 # 250-epoch pure from-scratch ensembles (immediately ready!)
@@ -163,6 +192,9 @@ run_scratch_ens hybrid "SCRATCH_XL_L500_MW500_hyb"    equal M5_ResEncXL_raw_b025
 run_scratch_ens arith  "SCRATCH_XL_L500_MW500_M3"     equal M5_ResEncXL_raw_b025 M5_ResEncL_raw_b025_500ep M5_ResEncL_b05_500ep M3
 run_scratch_ens arith  "SCRATCH_LowRes_L500_MW500"    equal C1_LowRes_raw_b025 M5_ResEncL_raw_b025_500ep M5_ResEncL_b05_500ep
 run_scratch_ens arith  "SCRATCH_TopK_L500_MW500"      equal M5_ResEncL_raw_topk10 M5_ResEncL_raw_b025_500ep M5_ResEncL_b05_500ep
+
+for p in "${ENS_PIDS[@]}"; do wait "$p" || true; done
+echo "[80-OOF-ENS] All pending parallel ensembles finished!"
 
 # ------------------------------------------------------------------
 # 3. Cross-Center LOCO OOD (Egypt 60 -> China 20, 100% Pure From-Scratch!)
@@ -352,6 +384,8 @@ if (( RUN_RERANKER == 1 )); then
     M5_ResEncL_b05
     M5_ResEncL_raw_b025
   )
+  MAX_PAR_RERANK="${MAX_PAR_RERANK:-4}"
+  RR_PIDS=()
   for tag in "${RERANK_TARGETS[@]}"; do
     parent="$TRIALS_WORK_DIR/eval/$tag"
     odir="$parent/oof_probs"
@@ -360,18 +394,29 @@ if (( RUN_RERANKER == 1 )); then
     (( $(ls -1 "$odir"/TriALS-*.npz 2>/dev/null | wc -l || true) >= 80 )) || continue
     rout="$parent/cc_reranker_scratch_80oof"
     [[ -f "$rout/reranker_summary.json" ]] && continue
-    extra=(--ct-dir "$CT501" --ablate)
-    if [[ -f "$parent/ensemble_meta.json" ]]; then
-      mapfile -t mdirs < <("$EVAL_PY" -c "import json; print('\n'.join(json.load(open('$parent/ensemble_meta.json'))['prob_dirs']))" 2>/dev/null || true)
-      if (( ${#mdirs[@]} >= 2 )); then
-        extra+=(--member-prob-dirs "${mdirs[@]}")
+    while (( ${#RR_PIDS[@]} >= MAX_PAR_RERANK )); do
+      next=()
+      for p in "${RR_PIDS[@]}"; do kill -0 "$p" 2>/dev/null && next+=("$p"); done
+      RR_PIDS=("${next[@]}")
+      (( ${#RR_PIDS[@]} >= MAX_PAR_RERANK )) && sleep 5
+    done
+    (
+      extra=(--ct-dir "$CT501" --ablate)
+      if [[ -f "$parent/ensemble_meta.json" ]]; then
+        mapfile -t mdirs < <("$EVAL_PY" -c "import json; print('\n'.join(json.load(open('$parent/ensemble_meta.json'))['prob_dirs']))" 2>/dev/null || true)
+        if (( ${#mdirs[@]} >= 2 )); then
+          extra+=(--member-prob-dirs "${mdirs[@]}")
+        fi
       fi
-    fi
-    echo "[80-OOF Pure-Scratch CC-Reranker] Running on $tag ..."
-    "$EVAL_PY" "$REPO_ROOT/scripts/eval_cc_reranker.py" \
-      --prob-dir "$odir" --gt-dir "$GT501" --splits-json "$SPLITS" \
-      --tau-grow 0.25 --min-seed 0.45 "${extra[@]}" --out-dir "$rout" || true
+      echo "[80-OOF Pure-Scratch CC-Reranker] Running on $tag ..."
+      "$EVAL_PY" "$REPO_ROOT/scripts/eval_cc_reranker.py" \
+        --prob-dir "$odir" --gt-dir "$GT501" --splits-json "$SPLITS" \
+        --tau-grow 0.25 --min-seed 0.45 "${extra[@]}" --out-dir "$rout" || true
+      echo "[80-OOF Pure-Scratch CC-Reranker] DONE: $tag"
+    ) &
+    RR_PIDS+=($!)
   done
+  for p in "${RR_PIDS[@]}"; do wait "$p" || true; done
   publish_scratch_tables "POST_RERANKER"
 fi
 
