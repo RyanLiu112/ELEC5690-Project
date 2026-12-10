@@ -106,17 +106,17 @@ done
 # ------------------------------------------------------------------
 MAX_PAR_ENS="${MAX_PAR_ENS:-4}"
 EW_ENS="${EW_ENS:-$(( EW / MAX_PAR_ENS ))}"
-(( EW_ENS < 4 )) && EW_ENS=4
+if (( EW_ENS < 4 )); then EW_ENS=4; fi
 ENS_PIDS=()
 
 wait_ens_slot() {
   while (( ${#ENS_PIDS[@]} >= MAX_PAR_ENS )); do
     local next=()
     for p in "${ENS_PIDS[@]}"; do
-      kill -0 "$p" 2>/dev/null && next+=("$p")
+      if kill -0 "$p" 2>/dev/null; then next+=("$p"); fi
     done
     ENS_PIDS=("${next[@]}")
-    (( ${#ENS_PIDS[@]} >= MAX_PAR_ENS )) && sleep 5
+    if (( ${#ENS_PIDS[@]} >= MAX_PAR_ENS )); then sleep 5; fi
   done
 }
 
@@ -133,11 +133,11 @@ run_scratch_ens() {
   local out="$TRIALS_WORK_DIR/eval/ENS_OOF_${name}"
   # Skip launching a worker if already 100% complete
   local need=0
-  [[ ! -f "$out/official_argmax/metrics.csv" ]] && need=1
+  if [[ ! -f "$out/official_argmax/metrics.csv" ]]; then need=1; fi
   for preset in $PRESETS; do
-    [[ ! -f "$out/calibrated_${preset}/nested_oof_official_metrics/metrics.csv" ]] && need=1
+    if [[ ! -f "$out/calibrated_${preset}/nested_oof_official_metrics/metrics.csv" ]]; then need=1; fi
   done
-  (( need == 0 )) && return 0
+  if (( need == 0 )); then return 0; fi
 
   wait_ens_slot
   local w_args=()
@@ -225,7 +225,7 @@ for loco_spec in \
     fi
     for sub in "RAW:$lob/official_raw/metrics.csv" "ZS_V2:$lob/zeroshot_hyst_v2/metrics.csv" "ZS_V3:$lob/zeroshot_hyst_v3/metrics.csv"; do
       lbl="${sub%%:*}"; fp="${sub#*:}"
-      [[ -f "$fp" ]] && echo ">>> [$ltag | $lbl]" && cat "$fp"
+      if [[ -f "$fp" ]]; then echo ">>> [$ltag | $lbl]"; cat "$fp"; fi
     done
   fi
 done
@@ -240,8 +240,8 @@ publish_scratch_tables() {
     local cands=() names=()
     while IFS= read -r pcsv; do
       local d; d="$(dirname "$pcsv")"
-      [[ "$d" == "$REF_B1" ]] && continue
-      (( $(wc -l < "$pcsv") >= 80 )) || continue
+      if [[ "$d" == "$REF_B1" ]]; then continue; fi
+      if (( $(wc -l < "$pcsv") < 80 )); then continue; fi
       local rel="${d#$TRIALS_WORK_DIR/eval/}"
       # STRICTLY exclude any legacy SSL / GATE10 / TrackB / pretrained / liver dirs on ByteNAS!
       local rel_lc; rel_lc="$(printf '%s' "$rel" | tr '[:upper:]' '[:lower:]')"
@@ -393,12 +393,14 @@ if (( RUN_RERANKER == 1 )); then
     [[ -d "$odir" ]] || continue
     (( $(ls -1 "$odir"/TriALS-*.npz 2>/dev/null | wc -l || true) >= 80 )) || continue
     rout="$parent/cc_reranker_scratch_80oof"
-    [[ -f "$rout/reranker_summary.json" ]] && continue
+    if [[ -f "$rout/reranker_summary.json" ]]; then continue; fi
     while (( ${#RR_PIDS[@]} >= MAX_PAR_RERANK )); do
       next=()
-      for p in "${RR_PIDS[@]}"; do kill -0 "$p" 2>/dev/null && next+=("$p"); done
+      for p in "${RR_PIDS[@]}"; do
+        if kill -0 "$p" 2>/dev/null; then next+=("$p"); fi
+      done
       RR_PIDS=("${next[@]}")
-      (( ${#RR_PIDS[@]} >= MAX_PAR_RERANK )) && sleep 5
+      if (( ${#RR_PIDS[@]} >= MAX_PAR_RERANK )); then sleep 5; fi
     done
     (
       extra=(--ct-dir "$CT501" --ablate)
