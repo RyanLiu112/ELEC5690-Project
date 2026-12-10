@@ -18,6 +18,7 @@ mkdir -p "$MPLCONFIGDIR"
 EVAL_PY="/opt/trials_venv/bin/python"
 [[ -x "$EVAL_PY" ]] || EVAL_PY="$(command -v python3)"
 EW="${EVAL_WORKERS:-8}"
+RUN_RERANKER="${RUN_RERANKER:-1}"
 
 SPLITS="$REPO_ROOT/artifacts/splits_5fold.json"
 GT501="$TRIALS_WORK_DIR/nnUNet_raw/Dataset501_TriALS_Venous/labelsTr"
@@ -209,6 +210,9 @@ run_f0_ens hybrid "SUPER_GRAND_7m_hyb"       equal "$P_SSL505_CNN" "$P_SSL507_CN
 run_f0_ens arith  "SUPER_GRAND_7m_wSSL"      "1.5,2.0,2.0,1.0,1.0,1.0,1.0" "$P_SSL505_CNN" "$P_SSL507_CNN" "$P_SSL507_BLOB" "$P_TB503_L" "$P_TB504_L" "$P_A_RAW025" "$P_A_MW05"
 
 # 3-Family (CNN-Scratch + CNN-SSL + 674M-ViT-SSL) once ViT finishes!
+run_f0_ens arith  "SSL507_BLOB_VIT"          equal "$P_SSL507_BLOB" "$P_SSL507_VIT"
+run_f0_ens hybrid "SSL507_BLOB_VIT_hyb"      equal "$P_SSL507_BLOB" "$P_SSL507_VIT"
+run_f0_ens arith  "SUPER_SSL507_SSL505_VIT"  equal "$P_SSL505_CNN" "$P_SSL507_BLOB" "$P_SSL507_VIT"
 run_f0_ens arith  "SUPER_CNN_VIT_507"        equal "$P_SSL507_CNN" "$P_SSL507_BLOB" "$P_SSL507_VIT"
 run_f0_ens arith  "SUPER_3FAM_8m"            equal "$P_SSL505_CNN" "$P_SSL507_CNN" "$P_SSL507_BLOB" "$P_SSL507_VIT" "$P_TB503_L" "$P_TB504_L" "$P_A_RAW025" "$P_A_MW05"
 run_f0_ens hybrid "SUPER_3FAM_8m_hyb"        equal "$P_SSL505_CNN" "$P_SSL507_CNN" "$P_SSL507_BLOB" "$P_SSL507_VIT" "$P_TB503_L" "$P_TB504_L" "$P_A_RAW025" "$P_A_MW05"
@@ -267,6 +271,7 @@ if methods:
     (work / "SUPERENS_SUMMARY.md").write_text(txt, encoding="utf-8")
 PY
 
+if (( RUN_RERANKER == 1 )); then
 echo "========== [5] Leak-Free 80-Case OOF 3D CC FP Reranker Ablations =========="
 for odir in "$TRIALS_WORK_DIR"/eval/*/oof_probs "$TRIALS_WORK_DIR"/eval/ENS_OOF_*/probs_fused; do
   [[ -d "$odir" ]] || continue
@@ -288,4 +293,5 @@ for odir in "$TRIALS_WORK_DIR"/eval/*/oof_probs "$TRIALS_WORK_DIR"/eval/ENS_OOF_
     --prob-dir "$odir" --gt-dir "$GT501" --splits-json "$SPLITS" \
     --tau-grow 0.25 --min-seed 0.45 "${extra_args[@]}" --out-dir "$rout" || true
 done
+fi
 echo "========== [EVAL SSL & SUPERENS DONE] $(date -u '+%Y-%m-%d %H:%M:%S UTC') =========="

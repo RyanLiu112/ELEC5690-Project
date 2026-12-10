@@ -113,6 +113,33 @@ if [[ -n "$sj509" ]]; then
   done
 fi
 
+# Also run matching zero-shot Hyst v3 + Gate10 for LOCO B1 and LOCO M3 (apples-to-apples!)
+for loco_spec in \
+  "LOCO_B1:$RES_A/Dataset502_TriALS_Venous_MW/nnUNetTrainer_TriALS_250ep__nnUNetPlans__3d_fullres/fold_0/validation:$RES_A/Dataset512_TriALS_Venous_MW_LOCO/nnUNetTrainer_TriALS_250ep__nnUNetPlans__3d_fullres/fold_0/validation" \
+  "LOCO_M3:$RES_A/Dataset502_TriALS_Venous_MW/nnUNetTrainer_TriALS_InstVolBlob_250ep__nnUNetResEncUNetMPlans__3d_fullres/fold_0/validation:$RES_A/Dataset512_TriALS_Venous_MW_LOCO/nnUNetTrainer_TriALS_InstVolBlob_250ep__nnUNetResEncUNetMPlans__3d_fullres/fold_0/validation"; do
+  IFS=':' read -r ltag lsrc lloco <<< "$loco_spec"
+  if [[ -f "$lsrc/summary.json" && -f "$lloco/summary.json" ]]; then
+    lob="$TRIALS_WORK_DIR/eval_loco/$ltag"
+    tdir="$lob/zeroshot_hyst_v3"
+    if [[ ! -f "$tdir/metrics.csv" ]]; then
+      echo "[$ltag] Zero-shot Egypt->China Hysteresis (v3) transfer..."
+      "$EVAL_PY" "$REPO_ROOT/scripts/eval_loco_transfer.py" \
+        --source-prob-dir "$lsrc" --loco-prob-dir "$lloco" \
+        --splits-5fold "$SPLITS" --splits-loco "$SPLITS_LOCO" \
+        --gt-dir "$GT501" --grid-preset v3 --workers "$EW" --out-dir "$tdir" || true
+    fi
+    if (( have_liver == 1 )) && [[ -d "$tdir/preds" && ! -f "$lob/gate10_v3/official/metrics.csv" ]]; then
+      "$EVAL_PY" "$REPO_ROOT/scripts/eval_liver_gate.py" --mode gate --splits-json "$SPLITS_LOCO" --fold 0 \
+        --gt-dir "$GT501" --liver-dir "$LIVER_DIR" --pred-dir "$tdir/preds" \
+        --dilate-mm 10.0 --out-dir "$lob/gate10_v3" || true
+    fi
+    for sub in "ZEROSHOT_V3:$tdir/metrics.csv" "ZEROSHOT_V3_GATE10:$lob/gate10_v3/official/metrics.csv"; do
+      lbl="${sub%%:*}"; fp="${sub#*:}"
+      [[ -f "$fp" ]] && echo ">>> [$ltag | $lbl] $fp:" && cat "$fp"
+    done
+  fi
+done
+
 # ------------------------------------------------------------------
 # 2. Pool & evaluate ALL completed 5-fold Track-A & Track-B models (FAST!)
 # ------------------------------------------------------------------
@@ -314,6 +341,37 @@ publish_tables() {
         --out-json "$TRIALS_WORK_DIR/eval/paired_stats_vs_B1raw.json" || true
     fi
   fi
+  # Direct Track-B vs Best Track-A 80-case paired significance test
+  local REF_A=""
+  for cand_a in \
+    "$TRIALS_WORK_DIR/eval/ENS_OOF_TrackA_4m_B1_M3_M5raw_M5mw/calibrated_v3/nested_oof_official_metrics" \
+    "$TRIALS_WORK_DIR/eval/ENS_OOF_M5Lrawb025_M5Lb05_M3/calibrated_v3/nested_oof_official_metrics" \
+    "$TRIALS_WORK_DIR/eval/ENS_OOF_M5Lrawb025_M3/calibrated_v3/nested_oof_official_metrics"; do
+    if [[ -f "$cand_a/per_case_metrics.csv" ]] && (( $(wc -l < "$cand_a/per_case_metrics.csv") >= 80 )); then
+      REF_A="$cand_a"
+      break
+    fi
+  done
+  if [[ -n "$REF_A" ]]; then
+    local acands=() anames=()
+    while IFS= read -r pcsv; do
+      local d; d="$(dirname "$pcsv")"
+      [[ "$d" == "$REF_A" ]] && continue
+      (( $(wc -l < "$pcsv") >= 80 )) || continue
+      local rel="${d#$TRIALS_WORK_DIR/eval/}"
+      if [[ "$rel" == *SSL* || "$rel" == *GRAND80* || "$rel" == GATE10_* ]]; then
+        anames+=("$rel")
+        acands+=("$d")
+      fi
+    done < <(find "$TRIALS_WORK_DIR/eval" -name per_case_metrics.csv | sort)
+    if (( ${#acands[@]} > 0 )); then
+      echo ">>> [PAIRED STATS ($phase) VS Best_TrackA (${REF_A#$TRIALS_WORK_DIR/eval/})]:"
+      "$EVAL_PY" "$REPO_ROOT/scripts/eval_oof_compare.py" \
+        --ref "$REF_A" --ref-name "${REF_A#$TRIALS_WORK_DIR/eval/}" \
+        --cands "${acands[@]}" --cand-names "${anames[@]}" \
+        --out-json "$TRIALS_WORK_DIR/eval/paired_stats_vs_TrackA.json" || true
+    fi
+  fi
 
   "$EVAL_PY" - "$phase" <<'PY'
 import os, sys
@@ -394,6 +452,66 @@ if m80:
     txt80 = "\n".join(lines80) + "\n"
     (work / "OOF80_GRAND_SUMMARY.md").write_text(txt80, encoding="utf-8")
     print(txt80)
+
+    # Print calibrated deploy_params + stratified diagnostics (China/Egypt + size bins) for key runs!
+    import json
+    from trials_g02.eval.diagnostics import run_diagnostics
+    splits = json.loads(Path(os.environ["REPO_ROOT"], "artifacts/splits_5fold.json").read_text(encoding="utf-8"))
+    all_cids = [c for s in splits for c in s["val"]]
+    gt_dir = Path(os.environ["nnUNet_raw"]) / "Dataset501_TriALS_Venous/labelsTr"
+    diag_targets = list(ranked80.keys())[:10]
+    for extra_k in (
+        "B1/official_raw",
+        "B1/calibrated_v3/nested_oof_official_metrics",
+        "M5_ResEncL_raw_b025/calibrated_v3/nested_oof_official_metrics",
+        "ENS_OOF_TrackA_4m_B1_M3_M5raw_M5mw/calibrated_v3/nested_oof_official_metrics",
+        "ENS_OOF_M5Lrawb025_M5Lb05_M3/calibrated_v3/nested_oof_official_metrics",
+        "SSL507_CNN_Blob025/calibrated_v3/nested_oof_official_metrics",
+        "GATE10_SSL507_CNN_Blob025_v3/official",
+        "SSL505_CNN_Plain/calibrated_v3/nested_oof_official_metrics",
+        "GATE10_SSL505_CNN_Plain_v3/official",
+    ):
+        if extra_k in m80 and extra_k not in diag_targets:
+            diag_targets.append(extra_k)
+    print(f">>> [STRATIFIED DIAGNOSTICS & DEPLOY PARAMS ({phase})]:")
+    for key in diag_targets:
+        mdir = eval_root / key
+        # Locate corresponding predictions dir
+        pdir = None
+        for cand_p in (
+            mdir.parent / "nested_oof_predictions",
+            mdir.parent / "preds_gated",
+            mdir.parent / "preds",
+            mdir.parent / "oof_raw_preds",
+            mdir.parent / "predictions",
+        ):
+            if cand_p.is_dir() and len(list(cand_p.glob("TriALS-*.nii.gz"))) >= 80:
+                pdir = cand_p
+                break
+        ddir = mdir.parent / "diagnostics_auto"
+        summ_f = ddir / "diagnostics_summary.json"
+        if not summ_f.exists() and pdir is not None:
+            try:
+                run_diagnostics(all_cids, pdir, gt_dir, ddir)
+            except Exception as exc:
+                print(f"  [diag warn] {key}: {exc}")
+        if summ_f.exists():
+            d = json.loads(summ_f.read_text(encoding="utf-8"))
+            ch = d.get("by_center", {}).get("China", {})
+            eg = d.get("by_center", {}).get("Egypt", {})
+            sz = d.get("size_stratified_recall", {})
+            sz_str = " | ".join(
+                f"{b}:R.5={sz[b]['recall_iou_gt05']:.3f}/R0={sz[b]['recall_iou_gt0']:.3f}(n={sz[b]['n_lesions']})"
+                for b in ("<100", "100-1k", "1k-10k", ">=10k") if b in sz
+            )
+            print(
+                f"  - `{key}` | China(n={ch.get('n_cases',0)}): D={ch.get('mean_case_dice',0):.4f}, P.5={ch.get('prec_gt05',0):.4f}, R.5={ch.get('rec_gt05',0):.4f} "
+                f"| Egypt(n={eg.get('n_cases',0)}): D={eg.get('mean_case_dice',0):.4f}, P.5={eg.get('prec_gt05',0):.4f}, R.5={eg.get('rec_gt05',0):.4f} "
+                f"| {sz_str}"
+            )
+        dp = mdir.parent / "deploy_params.json"
+        if dp.exists():
+            print(f"    deploy_params: {dp.read_text(encoding='utf-8').strip()}")
 PY
 }
 
@@ -409,6 +527,7 @@ if (( RUN_RERANKER == 1 )); then
     SSL505_CNN_Blob025
     M5_ResEncL_raw_b025
     M5_ResEncL_b05
+    ENS_OOF_TrackA_4m_B1_M3_M5raw_M5mw
     ENS_OOF_SSL507b025_SSL505plain
     ENS_OOF_SSL507b025_SSL505b025
     ENS_OOF_GRAND80_SSL507_SSL505plain_M5raw_M5mw
