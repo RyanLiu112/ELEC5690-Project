@@ -635,6 +635,7 @@ def nested_cv_calibrate(
     all_oof_pred_dir.mkdir(exist_ok=True)
     fold_records = []
 
+    decode_tasks: List[Tuple[str, Path, Path, Optional[Path], Dict[str, Any], Path]] = []
     for fold_idx, sp in enumerate(splits):
         cal_ids = sp["train"]
         test_ids = sp["val"]
@@ -648,20 +649,7 @@ def nested_cv_calibrate(
         best_cfg = HysteresisConfig(**ranked[0]["config"])
 
         for cid in test_ids:
-            gt_img = nib.load(str(gt_dir / f"{cid}.nii.gz"))
-            spacing = tuple(float(z) for z in gt_img.header.get_zooms()[:3])
-            prob_path = prob_dir / f"{cid}.npz"
-            if not prob_path.exists():
-                prob_path = prob_dir / f"{cid}.nii.gz"
-            probs = load_prob_volume(prob_path)
-            liver_mask = None
-            if liver_dir is not None and (liver_dir / f"{cid}.nii.gz").exists():
-                liver_mask = np.asarray(nib.load(str(liver_dir / f"{cid}.nii.gz")).dataobj)
-            mask = hysteresis_postprocess(probs, spacing=spacing, config=best_cfg, z_axis=2, liver_mask=liver_mask)
-            nib.save(
-                nib.Nifti1Image(mask, gt_img.affine, gt_img.header.copy()),
-                str(all_oof_pred_dir / f"{cid}.nii.gz"),
-            )
+            decode_tasks.append((cid, prob_dir, gt_dir, liver_dir, best_cfg.__dict__, all_oof_pred_dir))
 
         fold_records.append(
             {
@@ -672,6 +660,14 @@ def nested_cv_calibrate(
                 "cal_metrics": ranked[0]["metrics"],
             }
         )
+
+    if workers <= 1 or len(decode_tasks) <= 1:
+        for t in decode_tasks:
+            _decode_and_save_case(t)
+    else:
+        with ProcessPoolExecutor(max_workers=min(workers, 12, len(decode_tasks))) as ex:
+            for fut in as_completed([ex.submit(_decode_and_save_case, t) for t in decode_tasks]):
+                fut.result()
 
     print("[Calibrate] Verifying final nested OOF predictions with unmodified official evaluate.py...", flush=True)
     nested_metrics = run_official_eval(
@@ -717,6 +713,29 @@ def nested_cv_calibrate(
         json.dump(full_ranked[0]["config"], f, indent=2)
 
     return summary
+
+
+def _decode_and_save_case(
+    args: Tuple[str, Path, Path, Optional[Path], Dict[str, Any], Path]
+) -> str:
+    cid, prob_dir, gt_dir, liver_dir, cfg_dict, out_pred_dir = args
+    gt_img = nib.load(str(gt_dir / f"{cid}.nii.gz"))
+    spacing = tuple(float(z) for z in gt_img.header.get_zooms()[:3])
+    prob_path = prob_dir / f"{cid}.npz"
+    if not prob_path.exists():
+        prob_path = prob_dir / f"{cid}.nii.gz"
+    probs = load_prob_volume(prob_path)
+    liver_mask = None
+    if liver_dir is not None and (liver_dir / f"{cid}.nii.gz").exists():
+        liver_mask = np.asarray(nib.load(str(liver_dir / f"{cid}.nii.gz")).dataobj)
+    mask = hysteresis_postprocess(
+        probs, spacing=spacing, config=HysteresisConfig(**cfg_dict), z_axis=2, liver_mask=liver_mask
+    )
+    nib.save(
+        nib.Nifti1Image(mask, gt_img.affine, gt_img.header.copy()),
+        str(out_pred_dir / f"{cid}.nii.gz"),
+    )
+    return cid
 
 
 def main() -> None:
