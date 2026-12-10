@@ -38,7 +38,7 @@ def main() -> None:
     parser.add_argument("--splits-loco", type=Path, required=True)
     parser.add_argument("--gt-dir", type=Path, required=True)
     parser.add_argument("--out-dir", type=Path, required=True)
-    parser.add_argument("--grid-preset", type=str, default="v2", choices=["v1", "v2"])
+    parser.add_argument("--grid-preset", type=str, default="v2", choices=["v1", "v2", "v3"])
     parser.add_argument("--workers", type=int, default=4)
     args = parser.parse_args()
 

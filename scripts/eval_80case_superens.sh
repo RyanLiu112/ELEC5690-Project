@@ -1,21 +1,19 @@
 #!/usr/bin/env bash
 # Full 80-Case 5-Fold Cross-Paradigm OOF Evaluator (Track A + Track B SSL + Liver-ROI).
 #
-# Idempotent and safe to call from any background spare-CPU worker while GPUs train.
+# Idempotent and safe to call from any background spare-CPU worker or final CPU/GPU pass.
 # Uses `/opt/trials_venv/bin/python` (numpy 1.26.4 + medpy 0.5.2) and unmodified
 # `vendor/trials_eval/evaluate.py`.
 #
-# What it does:
-#   1. Evaluates zero-shot Cross-Center LOCO Dataset509 (60 Egypt -> 20 China, venous-only)
-#      if its validation/summary.json is ready.
-#   2. Discovers every Track-B SSL (`nnUNet_results_ssl`) and Liver-ROI (`503`/`504`) model
-#      that has all 5 folds (0..4) validated with >=16 .npz each, uncrops back to native
-#      CT grid, pools 80-case OOF, and runs official raw + nested 5-fold Hyst v2/v3 +
-#      LiverGate 10mm + leak-free 80-case 3D CC FP Reranker.
-#   3. Builds & evaluates 80-case Cross-Paradigm OOF Super-Ensembles (SSL + Liver-ROI +
-#      Track-A Wave 4a/CV5 flagships), including ensemble-consensus CC Reranker!
-#   4. Computes paired bootstrap 95% CI & Wilcoxon p-values vs B1 raw (80 cases) and writes
-#      ranked `OOF80_GRAND_SUMMARY.md`.
+# Execution order (FAST tables FIRST, slow L2 CC Rerankers LAST!):
+#   1. Cross-Center LOCO OOD Dataset509 (Egypt 60 -> China 20, raw + zero-shot Hyst v2/v3 + Gate10)
+#   2. Pool & evaluate ALL completed 5-fold Track-A & Track-B (SSL / Liver-ROI) models
+#      (official raw + nested 5-fold Hyst v2/v3 + LiverGate 10mm)
+#   3. Build & evaluate 80-case Track-A, Track-B, and Cross-Paradigm Super-Ensembles
+#   4. Compute Paired Bootstrap 95% CI & Wilcoxon p-values vs B1 raw + write & print
+#      SUPERENS_SUMMARY.md (Fold 0) and OOF80_GRAND_SUMMARY.md (80 cases)
+#   5. Run leak-free 80-case L2 CC FP Rerankers (incl. ensemble consensus + HU + liver)
+#      and re-print updated OOF80_GRAND_SUMMARY.md + paired_stats_vs_B1raw.json!
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -25,13 +23,15 @@ export TRIALS_BN_ROOT="${TRIALS_BN_ROOT:-/mnt/bn/videocut-dreamina/lrz}"
 export TRIALS_WORK_DIR="${TRIALS_WORK_DIR:-/mnt/bn/videocut-dreamina/lrz/ELEC5690-Project/work}"
 export nnUNet_raw="$TRIALS_WORK_DIR/nnUNet_raw"
 export nnUNet_preprocessed="$TRIALS_WORK_DIR/nnUNet_preprocessed"
+export nnUNet_results="$TRIALS_WORK_DIR/nnUNet_results"
 export PYTHONPATH="$REPO_ROOT/src:${PYTHONPATH:-}"
 export MPLCONFIGDIR="/tmp/matplotlib"
 mkdir -p "$MPLCONFIGDIR"
 
 EVAL_PY="/opt/trials_venv/bin/python"
 [[ -x "$EVAL_PY" ]] || EVAL_PY="$(command -v python3)"
-EW="${EVAL_WORKERS:-6}"
+EW="${EVAL_WORKERS:-8}"
+RUN_RERANKER="${RUN_RERANKER:-1}"
 
 GT501="$nnUNet_raw/Dataset501_TriALS_Venous/labelsTr"
 CT501="$nnUNet_raw/Dataset501_TriALS_Venous/imagesTr"
@@ -45,6 +45,12 @@ have_liver=0
 (( $(ls -1 "$LIVER_DIR"/TriALS-*.nii.gz 2>/dev/null | wc -l || true) >= 80 )) && have_liver=1
 
 echo "========== [EVAL 80-CASE GRAND OOF START] $(date -u '+%Y-%m-%d %H:%M:%S UTC') | EW=$EW | liver=$have_liver =========="
+
+find_cfg() {
+  local root="$1" ds_glob="$2" tr="$3" pl_glob="$4"
+  # IMPORTANT: keep ds_glob and pl_glob UNQUOTED so wildcards expand cleanly!
+  ls -d "$root"/$ds_glob/${tr}__${pl_glob}__3d_fullres 2>/dev/null | head -n 1 || true
+}
 
 # ------------------------------------------------------------------
 # 1. Cross-Center LOCO OOD Dataset509 (Egypt 60 -> China 20, venous)
@@ -72,24 +78,75 @@ if [[ -n "$sj509" ]]; then
       --gt-dir "$GT501" --liver-dir "$LIVER_DIR" --pred-dir "$unc509" \
       --dilate-mm 10.0 --out-dir "$ob509/gate10_raw" || true
   fi
-  if [[ -f "$ob509/official/metrics.csv" ]]; then
-    echo ">>> [LOCO 509 SSL Egypt60->China20] Raw official metrics:"
-    cat "$ob509/official/metrics.csv"
+  # Zero-shot Egypt->China Hysteresis transfer (calibrates strictly on Egypt Fold-0 SSL507!)
+  src_ssl507_f0="$TRIALS_WORK_DIR/eval/SSL507_CNN_Blob025/uncropped_fold_0"
+  [[ -d "$src_ssl507_f0" ]] || src_ssl507_f0="$(ls -d "$TRIALS_WORK_DIR"/eval_ssl/uncropped/DS507__PretrainedTrainer_TriALS_Blob025_250ep* 2>/dev/null | head -n 1 || true)"
+  if [[ -n "$src_ssl507_f0" && -d "$src_ssl507_f0" && -f "$unc509/summary.json" ]]; then
+    for preset in v2 v3; do
+      tdir="$ob509/zeroshot_hyst_${preset}"
+      if [[ ! -f "$tdir/metrics.csv" ]]; then
+        echo "[LOCO 509 SSL] Zero-shot Egypt->China Hysteresis ($preset) transfer..."
+        "$EVAL_PY" "$REPO_ROOT/scripts/eval_loco_transfer.py" \
+          --source-prob-dir "$src_ssl507_f0" --loco-prob-dir "$unc509" \
+          --splits-5fold "$SPLITS" --splits-loco "$SPLITS_LOCO" \
+          --gt-dir "$GT501" --grid-preset "$preset" --workers "$EW" --out-dir "$tdir" || true
+      fi
+      if (( have_liver == 1 )) && [[ -d "$tdir/preds" && ! -f "$ob509/gate10_${preset}/official/metrics.csv" ]]; then
+        "$EVAL_PY" "$REPO_ROOT/scripts/eval_liver_gate.py" --mode gate --splits-json "$SPLITS_LOCO" --fold 0 \
+          --gt-dir "$GT501" --liver-dir "$LIVER_DIR" --pred-dir "$tdir/preds" \
+          --dilate-mm 10.0 --out-dir "$ob509/gate10_${preset}" || true
+      fi
+    done
   fi
+  for lbl_csv in \
+    "RAW:$ob509/official/metrics.csv" \
+    "GATE10_RAW:$ob509/gate10_raw/official/metrics.csv" \
+    "ZEROSHOT_V2:$ob509/zeroshot_hyst_v2/metrics.csv" \
+    "ZEROSHOT_V2_GATE10:$ob509/gate10_v2/official/metrics.csv" \
+    "ZEROSHOT_V3:$ob509/zeroshot_hyst_v3/metrics.csv" \
+    "ZEROSHOT_V3_GATE10:$ob509/gate10_v3/official/metrics.csv"; do
+    lbl="${lbl_csv%%:*}"; fp="${lbl_csv#*:}"
+    if [[ -f "$fp" ]]; then
+      echo ">>> [LOCO 509 SSL | $lbl] $fp:"
+      cat "$fp"
+    fi
+  done
 fi
 
 # ------------------------------------------------------------------
-# 2. Pool & evaluate any completed 5-fold Track-B SSL / Liver-ROI model
+# 2. Pool & evaluate ALL completed 5-fold Track-A & Track-B models (FAST!)
 # ------------------------------------------------------------------
+# 2A) Track-A CV5 models (ensure M5_ResEncL_b05 etc. are pooled & calibrated)
+for tag in B1 M3 M5_ResEncL_raw_b025 M5_ResEncL_b05; do
+  od="$TRIALS_WORK_DIR/eval/$tag"
+  if [[ ! -f "$od/calibrated_v3/nested_oof_official_metrics/metrics.csv" ]]; then
+    echo "[80-OOF TrackA $tag] Running 05_eval_and_calibrate.sh..."
+    WORKERS="$EW" bash "$REPO_ROOT/scripts/05_eval_and_calibrate.sh" "$tag" || true
+  fi
+  if (( have_liver == 1 )); then
+    gdir="$TRIALS_WORK_DIR/eval/GATE10_${tag}_v3"
+    if [[ -d "$od/calibrated_v3/nested_oof_predictions" && ! -f "$gdir/official/metrics.csv" ]]; then
+      "$EVAL_PY" "$REPO_ROOT/scripts/eval_liver_gate.py" --mode gate --splits-json "$SPLITS" \
+        --gt-dir "$GT501" --liver-dir "$LIVER_DIR" \
+        --pred-dir "$od/calibrated_v3/nested_oof_predictions" \
+        --dilate-mm 10.0 --out-dir "$gdir" || true
+    fi
+  fi
+done
+
+# 2B) Track-B SSL & Liver-ROI CV5 models
 pool_and_eval_cv5() {
   local tag="$1" res_cfg="$2" bb_json="$3"
-  [[ -d "$res_cfg" ]] || return 0
+  if [[ -z "$res_cfg" || ! -d "$res_cfg" ]]; then
+    return 0
+  fi
   for fold in 0 1 2 3 4; do
     local vdir="$res_cfg/fold_${fold}/validation"
     [[ -f "$vdir/summary.json" ]] || return 0
     (( $(ls -1 "$vdir"/TriALS-*.npz 2>/dev/null | wc -l || true) >= 16 )) || return 0
   done
 
+  echo "[80-OOF TrackB $tag] All 5 folds found in $res_cfg!"
   local out="$TRIALS_WORK_DIR/eval/$tag"
   local oof_raw="$out/oof_raw_preds"
   local oof_prob="$out/oof_probs"
@@ -140,19 +197,7 @@ pool_and_eval_cv5() {
         --pred-dir "$out/calibrated_v3/nested_oof_predictions" \
         --dilate-mm 10.0 --out-dir "$gdir" || true
     fi
-    if [[ ! -f "$out/cc_reranker_80oof/reranker_summary.json" ]]; then
-      echo "[80-OOF $tag] Leak-free 80-case L2 CC Reranker..."
-      "$EVAL_PY" "$REPO_ROOT/scripts/eval_cc_reranker.py" \
-        --prob-dir "$oof_prob" --ct-dir "$CT501" --liver-dir "$LIVER_DIR" \
-        --gt-dir "$GT501" --splits-json "$SPLITS" --tau-grow 0.25 --min-seed 0.45 \
-        --ablate --out-dir "$out/cc_reranker_80oof" || true
-    fi
   fi
-}
-
-find_cfg() {
-  local root="$1" ds_glob="$2" tr="$3" pl_glob="$4"
-  ls -d "$root"/$ds_glob/"${tr}__${pl_glob}__3d_fullres" 2>/dev/null | head -n 1 || true
 }
 
 BB507="$nnUNet_raw/Dataset507_TriALS_LiverRaw_SSL/liver_bboxes.json"
@@ -168,23 +213,8 @@ pool_and_eval_cv5 "SSL505_CNN_Plain"          "$(find_cfg "$RES_SSL" "Dataset505
 pool_and_eval_cv5 "TB503_ResEncL_LiverSDM"    "$(find_cfg "$RES_A"   "Dataset503_*" "nnUNetTrainer_TriALS_InstVolBlob_250ep"        "nnUNetResEncUNetLPlans")" "$BB503"
 pool_and_eval_cv5 "TB504_ResEncL_LiverRaw"    "$(find_cfg "$RES_A"   "Dataset504_*" "nnUNetTrainer_TriALS_InstVolRaw_250ep"         "nnUNetResEncUNetLPlans")" "$BB504"
 
-# Also ensure completed Track-A CV5 models get CC Reranker if missing
-for tag in B1 M3 M5_ResEncL_raw_b025 M5_ResEncL_b05; do
-  od="$TRIALS_WORK_DIR/eval/$tag"
-  if [[ -d "$od/oof_probs" ]] && (( $(ls -1 "$od/oof_probs"/TriALS-*.npz 2>/dev/null | wc -l || true) >= 80 )); then
-    if [[ ! -f "$od/cc_reranker_80oof/reranker_summary.json" ]]; then
-      extra=(--ct-dir "$CT501" --ablate)
-      (( have_liver == 1 )) && extra+=(--liver-dir "$LIVER_DIR")
-      echo "[80-OOF $tag] Leak-free 80-case L2 CC Reranker..."
-      "$EVAL_PY" "$REPO_ROOT/scripts/eval_cc_reranker.py" \
-        --prob-dir "$od/oof_probs" --gt-dir "$GT501" --splits-json "$SPLITS" \
-        --tau-grow 0.25 --min-seed 0.45 "${extra[@]}" --out-dir "$od/cc_reranker_80oof" || true
-    fi
-  fi
-done
-
 # ------------------------------------------------------------------
-# 3. 80-Case 5-Fold Cross-Paradigm OOF Super-Ensembles + Consensus Reranker
+# 3. 80-Case 5-Fold Track-A, Track-B & Cross-Paradigm OOF Super-Ensembles (FAST!)
 # ------------------------------------------------------------------
 run_oof80_ens() {
   local fusion="$1" name="$2" w_csv="$3"; shift 3
@@ -227,115 +257,189 @@ run_oof80_ens() {
         --pred-dir "$out/calibrated_v3/nested_oof_predictions" \
         --dilate-mm 10.0 --out-dir "$gdir" || true
     fi
-    if [[ -d "$out/probs_fused" && ! -f "$out/cc_reranker_80oof/reranker_summary.json" ]]; then
-      echo "[80-OOF-ENS $name] Leak-free 80-case L2 CC Reranker (with member consensus + HU + liver)..."
-      "$EVAL_PY" "$REPO_ROOT/scripts/eval_cc_reranker.py" \
-        --prob-dir "$out/probs_fused" --member-prob-dirs "${dirs[@]}" \
-        --ct-dir "$CT501" --liver-dir "$LIVER_DIR" \
-        --gt-dir "$GT501" --splits-json "$SPLITS" --tau-grow 0.25 --min-seed 0.45 \
-        --ablate --out-dir "$out/cc_reranker_80oof" || true
-    fi
   fi
 }
 
-# Pure Track-B SSL / Liver-ROI 80-case pairs
-run_oof80_ens arith  "SSL507b025_SSL505plain"          equal     SSL507_CNN_Blob025 SSL505_CNN_Plain
-run_oof80_ens hybrid "SSL507b025_SSL505plain_hyb"      equal     SSL507_CNN_Blob025 SSL505_CNN_Plain
-run_oof80_ens arith  "SSL507b025_SSL505b025"           equal     SSL507_CNN_Blob025 SSL505_CNN_Blob025
-run_oof80_ens hybrid "SSL507b025_SSL505b025_hyb"       equal     SSL507_CNN_Blob025 SSL505_CNN_Blob025
-run_oof80_ens arith  "SSL507b025_SSL505plain_SSL505b025" equal   SSL507_CNN_Blob025 SSL505_CNN_Plain SSL505_CNN_Blob025
-run_oof80_ens arith  "SSL507b025_SSL507b050"           equal     SSL507_CNN_Blob025 SSL507_CNN_Blob050
-run_oof80_ens hybrid "SSL507b025_SSL507b050_hyb"       equal     SSL507_CNN_Blob025 SSL507_CNN_Blob050
-run_oof80_ens arith  "SSL507b025_SSL507topk"           equal     SSL507_CNN_Blob025 SSL507_CNN_Blob025_TopK10
-run_oof80_ens hybrid "SSL507b025_SSL507topk_hyb"       equal     SSL507_CNN_Blob025 SSL507_CNN_Blob025_TopK10
-run_oof80_ens arith  "SSL507b025_TB503L"               equal     SSL507_CNN_Blob025 TB503_ResEncL_LiverSDM
-run_oof80_ens hybrid "SSL507b025_TB503L_hyb"           equal     SSL507_CNN_Blob025 TB503_ResEncL_LiverSDM
+# Track-A Scratch 80-case ensembles
+run_oof80_ens arith  "M5Lrawb025_M5Lb05"                  equal       M5_ResEncL_raw_b025 M5_ResEncL_b05
+run_oof80_ens hybrid "M5Lrawb025_M5Lb05_hybrid"           equal       M5_ResEncL_raw_b025 M5_ResEncL_b05
+run_oof80_ens arith  "M5Lrawb025_M5Lb05_M3"               equal       M5_ResEncL_raw_b025 M5_ResEncL_b05 M3
+run_oof80_ens hybrid "M5Lrawb025_M5Lb05_M3_hybrid"        equal       M5_ResEncL_raw_b025 M5_ResEncL_b05 M3
+run_oof80_ens arith  "TrackA_4m_B1_M3_M5raw_M5mw"         equal       B1 M3 M5_ResEncL_raw_b025 M5_ResEncL_b05
+
+# Pure Track-B SSL Multi-FOV 80-case ensembles
+run_oof80_ens arith  "SSL507b025_SSL505plain"             equal       SSL507_CNN_Blob025 SSL505_CNN_Plain
+run_oof80_ens hybrid "SSL507b025_SSL505plain_hyb"         equal       SSL507_CNN_Blob025 SSL505_CNN_Plain
+run_oof80_ens arith  "SSL507b025_SSL505b025"              equal       SSL507_CNN_Blob025 SSL505_CNN_Blob025
+run_oof80_ens hybrid "SSL507b025_SSL505b025_hyb"          equal       SSL507_CNN_Blob025 SSL505_CNN_Blob025
+run_oof80_ens arith  "SSL507b025_SSL505plain_SSL505b025"  equal       SSL507_CNN_Blob025 SSL505_CNN_Plain SSL505_CNN_Blob025
+run_oof80_ens hybrid "SSL507b025_SSL505plain_SSL505b025_hyb" equal    SSL507_CNN_Blob025 SSL505_CNN_Plain SSL505_CNN_Blob025
 
 # Cross-Paradigm Track-B SSL + Track-A Scratch 80-case Super-Ensembles
-run_oof80_ens arith  "SSL507b025_M5Lraw"               equal     SSL507_CNN_Blob025 M5_ResEncL_raw_b025
-run_oof80_ens hybrid "SSL507b025_M5Lraw_hyb"           equal     SSL507_CNN_Blob025 M5_ResEncL_raw_b025
-run_oof80_ens arith  "SSL507b025_M5Lraw_M5Lb05"        equal     SSL507_CNN_Blob025 M5_ResEncL_raw_b025 M5_ResEncL_b05
-run_oof80_ens hybrid "SSL507b025_M5Lraw_M5Lb05_hyb"    equal     SSL507_CNN_Blob025 M5_ResEncL_raw_b025 M5_ResEncL_b05
-run_oof80_ens arith  "SSL507b025_M5Lraw_M5Lb05_wSSL2"  "2,1,1"   SSL507_CNN_Blob025 M5_ResEncL_raw_b025 M5_ResEncL_b05
-run_oof80_ens arith  "SSL507b025_M5Lraw_M5Lb05_M3"     equal     SSL507_CNN_Blob025 M5_ResEncL_raw_b025 M5_ResEncL_b05 M3
-run_oof80_ens hybrid "SSL507b025_M5Lraw_M5Lb05_M3_hyb" equal     SSL507_CNN_Blob025 M5_ResEncL_raw_b025 M5_ResEncL_b05 M3
+run_oof80_ens arith  "SSL507b025_M5Lraw"                  equal       SSL507_CNN_Blob025 M5_ResEncL_raw_b025
+run_oof80_ens hybrid "SSL507b025_M5Lraw_hyb"              equal       SSL507_CNN_Blob025 M5_ResEncL_raw_b025
+run_oof80_ens arith  "SSL507b025_M5Lraw_M5Lb05"           equal       SSL507_CNN_Blob025 M5_ResEncL_raw_b025 M5_ResEncL_b05
+run_oof80_ens hybrid "SSL507b025_M5Lraw_M5Lb05_hyb"       equal       SSL507_CNN_Blob025 M5_ResEncL_raw_b025 M5_ResEncL_b05
+run_oof80_ens arith  "SSL507b025_M5Lraw_M5Lb05_wSSL2"     "2,1,1"     SSL507_CNN_Blob025 M5_ResEncL_raw_b025 M5_ResEncL_b05
+run_oof80_ens arith  "SSL507b025_M5Lraw_M5Lb05_M3"        equal       SSL507_CNN_Blob025 M5_ResEncL_raw_b025 M5_ResEncL_b05 M3
 run_oof80_ens arith  "GRAND80_SSL507_SSL505plain_M5raw_M5mw"     equal       SSL507_CNN_Blob025 SSL505_CNN_Plain M5_ResEncL_raw_b025 M5_ResEncL_b05
 run_oof80_ens hybrid "GRAND80_SSL507_SSL505plain_M5raw_M5mw_hyb" equal       SSL507_CNN_Blob025 SSL505_CNN_Plain M5_ResEncL_raw_b025 M5_ResEncL_b05
 run_oof80_ens arith  "GRAND80_SSL507_SSL505plain_M5raw_M5mw_w"   "2,1.5,1,1" SSL507_CNN_Blob025 SSL505_CNN_Plain M5_ResEncL_raw_b025 M5_ResEncL_b05
+run_oof80_ens arith  "GRAND80_SSL507_SSL505_M5raw_M5mw"          equal       SSL507_CNN_Blob025 SSL505_CNN_Blob025 M5_ResEncL_raw_b025 M5_ResEncL_b05
+run_oof80_ens hybrid "GRAND80_SSL507_SSL505_M5raw_M5mw_hyb"      equal       SSL507_CNN_Blob025 SSL505_CNN_Blob025 M5_ResEncL_raw_b025 M5_ResEncL_b05
 run_oof80_ens arith  "GRAND80_SSL3_M5raw_M5mw"                   equal       SSL507_CNN_Blob025 SSL505_CNN_Plain SSL505_CNN_Blob025 M5_ResEncL_raw_b025 M5_ResEncL_b05
 run_oof80_ens hybrid "GRAND80_SSL3_M5raw_M5mw_hyb"               equal       SSL507_CNN_Blob025 SSL505_CNN_Plain SSL505_CNN_Blob025 M5_ResEncL_raw_b025 M5_ResEncL_b05
-run_oof80_ens arith  "GRAND80_SSL507_SSL505_M5raw_M5mw"     equal       SSL507_CNN_Blob025 SSL505_CNN_Blob025 M5_ResEncL_raw_b025 M5_ResEncL_b05
-run_oof80_ens hybrid "GRAND80_SSL507_SSL505_M5raw_M5mw_hyb" equal       SSL507_CNN_Blob025 SSL505_CNN_Blob025 M5_ResEncL_raw_b025 M5_ResEncL_b05
-run_oof80_ens arith  "GRAND80_SSL507_SSL505_M5raw_M5mw_w"   "2,1.5,1,1" SSL507_CNN_Blob025 SSL505_CNN_Blob025 M5_ResEncL_raw_b025 M5_ResEncL_b05
-run_oof80_ens arith  "GRAND80_SSL507_SSLtopk_M5raw_M5mw"    equal       SSL507_CNN_Blob025 SSL507_CNN_Blob025_TopK10 M5_ResEncL_raw_b025 M5_ResEncL_b05
-run_oof80_ens hybrid "GRAND80_SSL507_SSLtopk_M5raw_M5mw_hyb" equal      SSL507_CNN_Blob025 SSL507_CNN_Blob025_TopK10 M5_ResEncL_raw_b025 M5_ResEncL_b05
-run_oof80_ens arith  "GRAND80_SSL507_SSL507b50_M5raw_M5mw"  equal       SSL507_CNN_Blob025 SSL507_CNN_Blob050 M5_ResEncL_raw_b025 M5_ResEncL_b05
-run_oof80_ens arith  "GRAND80_SSL507_TB503L_M5raw_M5mw"     equal       SSL507_CNN_Blob025 TB503_ResEncL_LiverSDM M5_ResEncL_raw_b025 M5_ResEncL_b05
+run_oof80_ens arith  "GRAND80_ALL6"                              equal       SSL507_CNN_Blob025 SSL505_CNN_Plain SSL505_CNN_Blob025 M5_ResEncL_raw_b025 M5_ResEncL_b05 M3
 
 # ------------------------------------------------------------------
-# 4. Paired Bootstrap 95% CI & Wilcoxon p vs B1_raw_80oof + Ranked Table
+# 4. Publish Ranked Fold-0 + 80-Case Summaries & Paired Stats BEFORE Reranker!
 # ------------------------------------------------------------------
-REF_B1="$TRIALS_WORK_DIR/eval/B1/official_raw"
-if [[ -f "$REF_B1/per_case_metrics.csv" ]]; then
-  cands=(); names=()
-  while IFS= read -r pcsv; do
-    d="$(dirname "$pcsv")"
-    [[ "$d" == "$REF_B1" ]] && continue
-    # Only include 80-case directories (check >= 79 rows)
-    (( $(wc -l < "$pcsv") >= 80 )) || continue
-    names+=("${d#$TRIALS_WORK_DIR/eval/}")
-    cands+=("$d")
-  done < <(find "$TRIALS_WORK_DIR/eval" -name per_case_metrics.csv | sort)
-  if (( ${#cands[@]} > 0 )); then
-    "$EVAL_PY" "$REPO_ROOT/scripts/eval_oof_compare.py" \
-      --ref "$REF_B1" --ref-name "B1_raw_80oof" \
-      --cands "${cands[@]}" --cand-names "${names[@]}" \
-      --out-json "$TRIALS_WORK_DIR/eval/paired_stats_vs_B1raw.json" || true
+publish_tables() {
+  local phase="$1"
+  local REF_B1="$TRIALS_WORK_DIR/eval/B1/official_raw"
+  if [[ -f "$REF_B1/per_case_metrics.csv" ]]; then
+    local cands=() names=()
+    while IFS= read -r pcsv; do
+      local d; d="$(dirname "$pcsv")"
+      [[ "$d" == "$REF_B1" ]] && continue
+      (( $(wc -l < "$pcsv") >= 80 )) || continue
+      names+=("${d#$TRIALS_WORK_DIR/eval/}")
+      cands+=("$d")
+    done < <(find "$TRIALS_WORK_DIR/eval" -name per_case_metrics.csv | sort)
+    if (( ${#cands[@]} > 0 )); then
+      echo ">>> [PAIRED STATS ($phase) VS B1_raw_80oof]:"
+      "$EVAL_PY" "$REPO_ROOT/scripts/eval_oof_compare.py" \
+        --ref "$REF_B1" --ref-name "B1_raw_80oof" \
+        --cands "${cands[@]}" --cand-names "${names[@]}" \
+        --out-json "$TRIALS_WORK_DIR/eval/paired_stats_vs_B1raw.json" || true
+    fi
   fi
-fi
 
-"$EVAL_PY" - <<'PY'
-import os
+  "$EVAL_PY" - "$phase" <<'PY'
+import os, sys
 from pathlib import Path
 from trials_g02.eval.official_eval import compute_course_ranks, parse_official_metrics_csv
 
+phase = sys.argv[1]
 work = Path(os.environ["TRIALS_WORK_DIR"])
-eval_root = work / "eval"
-methods = {}
-if eval_root.exists():
-    for mcsv in sorted(eval_root.rglob("metrics.csv")):
-        pcsv = mcsv.parent / "per_case_metrics.csv"
-        if pcsv.exists():
-            # Keep strict 80-case runs only
-            if sum(1 for _ in pcsv.open("r", encoding="utf-8")) < 80:
-                continue
-        rel = "/".join(mcsv.relative_to(eval_root).parts[:-1])
-        try:
-            methods[rel] = parse_official_metrics_csv(mcsv)
-        except Exception:
-            pass
+cols = [
+    ("lesion_dice_per_case", "Dice/c"),
+    ("lesion_dice", "LesDice"),
+    ("lesion_precision", "Prec>.5"),
+    ("lesion_precision_greater_zero", "Prec>0"),
+    ("lesion_recall", "Rec>.5"),
+    ("lesion_recall_greater_zero", "Rec>0"),
+]
 
-if methods:
-    ranked = compute_course_ranks(methods)
-    cols = [
-        ("lesion_dice_per_case", "Dice/c"),
-        ("lesion_dice", "LesDice"),
-        ("lesion_precision", "Prec>.5"),
-        ("lesion_precision_greater_zero", "Prec>0"),
-        ("lesion_recall", "Rec>.5"),
-        ("lesion_recall_greater_zero", "Rec>0"),
-    ]
+# A) Fold-0 Track-B + SSL + Super-Ensemble Summary
+f0 = {}
+for base_name in ("eval_ssl", "eval_superens", "eval_trackb"):
+    bd = work / base_name
+    if bd.exists():
+        for mcsv in sorted(bd.rglob("metrics.csv")):
+            label = f"{base_name}/" + "/".join(mcsv.relative_to(bd).parts[:-1])
+            try:
+                f0[label] = parse_official_metrics_csv(mcsv)
+            except Exception:
+                pass
+for k, rel in (
+    ("[TrackA] B0_raw", "eval_ablation/B0_fold0/official/metrics.csv"),
+    ("[TrackA] B1_raw", "eval_ablation/B1_fold0/official/metrics.csv"),
+    ("[TrackA] M5L_raw_b025_v2", "eval_ablation/M5_ResEncL_raw_b025_fold0/hysteresis_v2_innercv/nested_oof_official_metrics/metrics.csv"),
+    ("[TrackA] M5L_b05_v2", "eval_ablation/M5_ResEncL_b05_fold0/hysteresis_v2_innercv/nested_oof_official_metrics/metrics.csv"),
+    ("[TrackA] ENS_5m_v3 (#1)", "eval_ablation/ENS_M5Lraw_M5Lrawb025_M5Lb05_B2L_M3_fold0/calibrated_v3/nested_oof_official_metrics/metrics.csv"),
+):
+    p = work / rel
+    if p.exists():
+        f0[k] = parse_official_metrics_csv(p)
+if f0:
+    ranked_f0 = compute_course_ranks(f0)
     lines = [
-        f"# Full 80-Case 5-Fold OOF Grand Summary ({len(ranked)} Runs, 183 Lesions, 6/6 Empty Venous Scans)",
+        f"# Track-B SSL + Liver-ROI + Cross-Paradigm Super-Ensemble Summary ({len(ranked_f0)} Fold-0 Runs | {phase})",
         "",
         "| # | Run | " + " | ".join(h for _, h in cols) + " | Mean6 | MeanRank |",
         "| ---: | :--- | " + " | ".join("---:" for _ in cols) + " | ---: | ---: |",
     ]
-    for i, (name, vals) in enumerate(ranked.items(), start=1):
+    for i, (name, vals) in enumerate(ranked_f0.items(), start=1):
         m6 = sum(vals[k] for k, _ in cols) / 6.0
         lines.append(f"| {i} | `{name}` | " + " | ".join(f"{vals[k]:.4f}" for k, _ in cols) + f" | {m6:.4f} | {vals['mean_rank']:.3f} |")
     txt = "\n".join(lines) + "\n"
-    print(txt)
-    (work / "OOF80_GRAND_SUMMARY.md").write_text(txt, encoding="utf-8")
+    (work / "SUPERENS_SUMMARY.md").write_text(txt, encoding="utf-8")
+    print("\n".join(lines[:60]))
+
+# B) Full 80-Case 5-Fold OOF Grand Summary
+eval_root = work / "eval"
+m80 = {}
+if eval_root.exists():
+    for mcsv in sorted(eval_root.rglob("metrics.csv")):
+        pcsv = mcsv.parent / "per_case_metrics.csv"
+        if pcsv.exists() and sum(1 for _ in pcsv.open("r", encoding="utf-8")) < 80:
+            continue
+        rel = "/".join(mcsv.relative_to(eval_root).parts[:-1])
+        try:
+            m80[rel] = parse_official_metrics_csv(mcsv)
+        except Exception:
+            pass
+if m80:
+    ranked80 = compute_course_ranks(m80)
+    lines80 = [
+        f"# Full 80-Case 5-Fold OOF Grand Summary ({len(ranked80)} Runs | {phase}, 183 Lesions, 6/6 Empty Scans)",
+        "",
+        "| # | Run | " + " | ".join(h for _, h in cols) + " | Mean6 | MeanRank |",
+        "| ---: | :--- | " + " | ".join("---:" for _ in cols) + " | ---: | ---: |",
+    ]
+    for i, (name, vals) in enumerate(ranked80.items(), start=1):
+        m6 = sum(vals[k] for k, _ in cols) / 6.0
+        lines80.append(f"| {i} | `{name}` | " + " | ".join(f"{vals[k]:.4f}" for k, _ in cols) + f" | {m6:.4f} | {vals['mean_rank']:.3f} |")
+    txt80 = "\n".join(lines80) + "\n"
+    (work / "OOF80_GRAND_SUMMARY.md").write_text(txt80, encoding="utf-8")
+    print(txt80)
 PY
+}
+
+publish_tables "PRE_RERANKER"
+
+# ------------------------------------------------------------------
+# 5. Leak-Free 80-Case L2 CC FP Rerankers (Priority Order: Champions First!)
+# ------------------------------------------------------------------
+if (( RUN_RERANKER == 1 )); then
+  RERANK_TARGETS=(
+    SSL507_CNN_Blob025
+    SSL505_CNN_Plain
+    SSL505_CNN_Blob025
+    M5_ResEncL_raw_b025
+    M5_ResEncL_b05
+    ENS_OOF_SSL507b025_SSL505plain
+    ENS_OOF_SSL507b025_SSL505b025
+    ENS_OOF_GRAND80_SSL507_SSL505plain_M5raw_M5mw
+    ENS_OOF_GRAND80_SSL507_SSL505_M5raw_M5mw
+    ENS_OOF_GRAND80_SSL3_M5raw_M5mw
+    ENS_OOF_GRAND80_ALL6
+    ENS_OOF_M5Lrawb025_M5Lb05_M3
+    ENS_OOF_SSL507b025_M5Lraw_M5Lb05
+  )
+  for tag in "${RERANK_TARGETS[@]}"; do
+    parent="$TRIALS_WORK_DIR/eval/$tag"
+    odir="$parent/oof_probs"
+    [[ -d "$odir" ]] || odir="$parent/probs_fused"
+    [[ -d "$odir" ]] || continue
+    (( $(ls -1 "$odir"/TriALS-*.npz 2>/dev/null | wc -l || true) >= 80 )) || continue
+    rout="$parent/cc_reranker_80oof"
+    [[ -f "$rout/reranker_summary.json" ]] && continue
+    extra=(--ct-dir "$CT501" --ablate)
+    (( have_liver == 1 )) && extra+=(--liver-dir "$LIVER_DIR")
+    if [[ -f "$parent/ensemble_meta.json" ]]; then
+      mapfile -t mdirs < <("$EVAL_PY" -c "import json; print('\n'.join(json.load(open('$parent/ensemble_meta.json'))['prob_dirs']))" 2>/dev/null || true)
+      if (( ${#mdirs[@]} >= 2 )); then
+        extra+=(--member-prob-dirs "${mdirs[@]}")
+      fi
+    fi
+    echo "[80-OOF CC-Reranker] Running on $tag ..."
+    "$EVAL_PY" "$REPO_ROOT/scripts/eval_cc_reranker.py" \
+      --prob-dir "$odir" --gt-dir "$GT501" --splits-json "$SPLITS" \
+      --tau-grow 0.25 --min-seed 0.45 "${extra[@]}" --out-dir "$rout" || true
+  done
+  publish_tables "POST_RERANKER"
+fi
+
 echo "========== [EVAL 80-CASE GRAND OOF DONE] $(date -u '+%Y-%m-%d %H:%M:%S UTC') =========="
