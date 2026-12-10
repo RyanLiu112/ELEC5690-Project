@@ -317,23 +317,41 @@
       "trainer": "nnUNetTrainer_TriALS_TopK10_250ep",
       "postprocess": "argmax"
     },
-    "TB1_LiverSDM": {
-      "description": "[Track B, pending TA approval] M4 + Stage-1 TotalSegmentator Liver-ROI & Signed Distance Map (AGC, ICLR 2026)",
-      "dataset_id": 503,
-      "dataset_name": "Dataset503_TriALS_Venous_MW_LiverSDM",
-      "plans": "nnUNetResEncUNetMPlans",
-      "config": "3d_fullres",
-      "trainer": "nnUNetTrainer_TriALS_InstVolBlob_500ep",
-      "postprocess": "hysteresis_nested_cv"
-    },
-    "TB2_nnFoundation": {
-      "description": "[Track B, pending TA approval] MIC-DKFZ/nnFoundationCNN (ResEnc-L) fine-tuned with InstVolBlob_FT250ep",
+    "B2_ResEncL_500ep": {
+      "description": "500ep Large-context ResEnc-L + Raw HU CT (precision-focused 500ep baseline)",
       "dataset_id": 501,
       "dataset_name": "Dataset501_TriALS_Venous",
-      "plans": "nnssl_nnFoundationCNN",
+      "plans": "nnUNetResEncUNetLPlans",
       "config": "3d_fullres",
-      "trainer": "nnUNetTrainer_TriALS_InstVolBlob_FT250ep",
+      "trainer": "nnUNetTrainer_TriALS_500ep",
       "postprocess": "hysteresis_nested_cv"
+    },
+    "M5_ResEncXL_raw_b025": {
+      "description": "Extra-large context ResEnc-XL + Raw HU CT + InstVol + convex soft Blob (w=0.25, 250ep)",
+      "dataset_id": 501,
+      "dataset_name": "Dataset501_TriALS_Venous",
+      "plans": "nnUNetResEncUNetXLPlans",
+      "config": "3d_fullres",
+      "trainer": "nnUNetTrainer_TriALS_InstVolRaw_250ep",
+      "postprocess": "argmax"
+    },
+    "M5_ResEncXL_raw_b025_500ep": {
+      "description": "500ep Extra-large context ResEnc-XL + Raw HU CT + InstVol + convex soft Blob (w=0.25)",
+      "dataset_id": 501,
+      "dataset_name": "Dataset501_TriALS_Venous",
+      "plans": "nnUNetResEncUNetXLPlans",
+      "config": "3d_fullres",
+      "trainer": "nnUNetTrainer_TriALS_InstVolRaw_500ep",
+      "postprocess": "hysteresis_nested_cv"
+    },
+    "C1_LowRes_raw_b025": {
+      "description": "Global-FOV 3d_lowres ResEnc-L + Raw HU CT + InstVol + convex Blob (w=0.25, whole-abdomen context from scratch)",
+      "dataset_id": 501,
+      "dataset_name": "Dataset501_TriALS_Venous",
+      "plans": "nnUNetResEncUNetLPlans",
+      "config": "3d_lowres",
+      "trainer": "nnUNetTrainer_TriALS_InstVolRaw_250ep",
+      "postprocess": "argmax"
     }
   }
 }

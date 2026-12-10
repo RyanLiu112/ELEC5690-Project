@@ -233,15 +233,13 @@ def _evaluate_crop_all_configs_exact(
     spacing: Tuple[float, float, float],
     grid_dicts: List[Dict[str, Any]],
     detect_fn,
-    l_crop: Optional[np.ndarray] = None,
     z_axis: int = 2,
 ) -> List[Dict[str, Any]]:
     """Evaluate all HysteresisConfigs on a tight union crop via exact component-set memoization.
 
     Groups configs by `(tau_grow, close_iters, fill_holes)` so `binary_closing` and `cc_label`
     run ONLY ONCE per unique grow mask, and `_score_case_mask_fast` runs ONLY ONCE per unique
-    retained component set (`frozenset` of component IDs). Bit-for-bit identical to calling
-    `hysteresis_postprocess` + `_score_case_mask_fast` for every config (~20-40x faster!).
+    retained active component set. Bit-for-bit identical to naive full-volume scoring.
     """
     gt_labeled, num_ref = cc_label(g_crop)
     gt_labeled = gt_labeled.astype(np.int16, copy=False)
@@ -258,7 +256,6 @@ def _evaluate_crop_all_configs_exact(
         key = (float(cfg.tau_grow), int(cfg.close_iters), bool(cfg.fill_holes))
         groups.setdefault(key, []).append((idx, cfg))
 
-    liver_active = l_crop is not None and bool(np.any(l_crop > 0))
     stats_out: List[Optional[Dict[str, Any]]] = [None] * len(grid_dicts)
 
     for (tau_grow, close_iters, fill_holes), items in groups.items():
@@ -267,17 +264,6 @@ def _evaluate_crop_all_configs_exact(
             for idx, _ in items:
                 stats_out[idx] = empty_stat
             continue
-
-        if liver_active:
-            from trials_g02.data.liver_roi import gate_predictions_by_liver
-
-            grow_mask = gate_predictions_by_liver(
-                grow_mask.astype(np.uint8), l_crop, spacing=spacing, dilate_mm=8.0
-            ).astype(bool)
-            if not np.any(grow_mask):
-                for idx, _ in items:
-                    stats_out[idx] = empty_stat
-                continue
 
         if close_iters > 0:
             grow_mask = binary_closing(grow_mask, iterations=close_iters)
@@ -459,7 +445,6 @@ def _evaluate_one_case_all_configs(
     cid: str,
     prob_dir: Path,
     gt_dir: Path,
-    liver_dir: Optional[Path],
     grid_dicts: List[Dict[str, Any]],
 ) -> Tuple[str, List[Dict[str, Any]]]:
     """Load a single case ONCE and evaluate every HysteresisConfig in memory on a tight union bbox."""
@@ -472,10 +457,6 @@ def _evaluate_one_case_all_configs(
     if not prob_path.exists():
         prob_path = prob_dir / f"{cid}.nii.gz"
     probs = load_prob_volume(prob_path)
-
-    liver_mask = None
-    if liver_dir is not None and (liver_dir / f"{cid}.nii.gz").exists():
-        liver_mask = np.asarray(nib.load(str(liver_dir / f"{cid}.nii.gz")).dataobj)
 
     min_tg = min(float(c["tau_grow"]) for c in grid_dicts)
     max_close = max(int(c.get("close_iters", 0)) for c in grid_dicts)
@@ -506,7 +487,6 @@ def _evaluate_one_case_all_configs(
 
     p_crop = np.ascontiguousarray(probs[slc])
     g_crop = np.ascontiguousarray(gt_bin[slc])
-    l_crop = np.ascontiguousarray(liver_mask[slc]) if liver_mask is not None else None
 
     stats_list = _evaluate_crop_all_configs_exact(
         p_crop=p_crop,
@@ -514,7 +494,6 @@ def _evaluate_one_case_all_configs(
         spacing=spacing,
         grid_dicts=grid_dicts,
         detect_fn=detect_fn,
-        l_crop=l_crop,
         z_axis=2,
     )
     return cid, stats_list
@@ -682,7 +661,6 @@ def nested_cv_calibrate(
     prob_dir: Path,
     gt_dir: Path,
     out_dir: Path,
-    liver_dir: Optional[Path] = None,
     workers: int = 8,
     single_fold: Optional[int] = None,
     inner_k: int = 4,
@@ -721,14 +699,14 @@ def nested_cv_calibrate(
     per_case_cache: Dict[str, List[Dict[str, Any]]] = {}
     if workers <= 1:
         for idx, cid in enumerate(all_ids, start=1):
-            c, st = _evaluate_one_case_all_configs(cid, prob_dir, gt_dir, liver_dir, grid_dicts)
+            c, st = _evaluate_one_case_all_configs(cid, prob_dir, gt_dir, grid_dicts)
             per_case_cache[c] = st
             if idx % 10 == 0 or idx == len(all_ids):
                 print(f"[Calibrate] Cached {idx}/{len(all_ids)} cases", flush=True)
     else:
         with ProcessPoolExecutor(max_workers=workers) as ex:
             futs = [
-                ex.submit(_evaluate_one_case_all_configs, cid, prob_dir, gt_dir, liver_dir, grid_dicts)
+                ex.submit(_evaluate_one_case_all_configs, cid, prob_dir, gt_dir, grid_dicts)
                 for cid in all_ids
             ]
             for idx, fut in enumerate(as_completed(futs), start=1):
@@ -741,7 +719,7 @@ def nested_cv_calibrate(
     all_oof_pred_dir.mkdir(exist_ok=True)
     fold_records = []
 
-    decode_tasks: List[Tuple[str, Path, Path, Optional[Path], Dict[str, Any], Path]] = []
+    decode_tasks: List[Tuple[str, Path, Path, Dict[str, Any], Path]] = []
     for fold_idx, sp in enumerate(splits):
         cal_ids = sp["train"]
         test_ids = sp["val"]
@@ -755,7 +733,7 @@ def nested_cv_calibrate(
         best_cfg = HysteresisConfig(**ranked[0]["config"])
 
         for cid in test_ids:
-            decode_tasks.append((cid, prob_dir, gt_dir, liver_dir, best_cfg.__dict__, all_oof_pred_dir))
+            decode_tasks.append((cid, prob_dir, gt_dir, best_cfg.__dict__, all_oof_pred_dir))
 
         fold_records.append(
             {
@@ -822,20 +800,17 @@ def nested_cv_calibrate(
 
 
 def _decode_and_save_case(
-    args: Tuple[str, Path, Path, Optional[Path], Dict[str, Any], Path]
+    args: Tuple[str, Path, Path, Dict[str, Any], Path]
 ) -> str:
-    cid, prob_dir, gt_dir, liver_dir, cfg_dict, out_pred_dir = args
+    cid, prob_dir, gt_dir, cfg_dict, out_pred_dir = args
     gt_img = nib.load(str(gt_dir / f"{cid}.nii.gz"))
     spacing = tuple(float(z) for z in gt_img.header.get_zooms()[:3])
     prob_path = prob_dir / f"{cid}.npz"
     if not prob_path.exists():
         prob_path = prob_dir / f"{cid}.nii.gz"
     probs = load_prob_volume(prob_path)
-    liver_mask = None
-    if liver_dir is not None and (liver_dir / f"{cid}.nii.gz").exists():
-        liver_mask = np.asarray(nib.load(str(liver_dir / f"{cid}.nii.gz")).dataobj)
     mask = hysteresis_postprocess(
-        probs, spacing=spacing, config=HysteresisConfig(**cfg_dict), z_axis=2, liver_mask=liver_mask
+        probs, spacing=spacing, config=HysteresisConfig(**cfg_dict), z_axis=2
     )
     nib.save(
         nib.Nifti1Image(mask, gt_img.affine, gt_img.header.copy()),
@@ -850,7 +825,6 @@ def main() -> None:
     parser.add_argument("--prob-dir", type=Path, required=True)
     parser.add_argument("--gt-dir", type=Path, required=True)
     parser.add_argument("--out-dir", type=Path, required=True)
-    parser.add_argument("--liver-dir", type=Path, default=None)
     parser.add_argument("--workers", type=int, default=8)
     parser.add_argument("--fold", type=int, default=None, help="Optional single fold for fast inner-CV diagnostic.")
     parser.add_argument("--inner-k", type=int, default=4, help="Number of inner folds when --fold is set.")
@@ -862,7 +836,6 @@ def main() -> None:
         prob_dir=args.prob_dir,
         gt_dir=args.gt_dir,
         out_dir=args.out_dir,
-        liver_dir=args.liver_dir,
         workers=args.workers,
         single_fold=args.fold,
         inner_k=args.inner_k,

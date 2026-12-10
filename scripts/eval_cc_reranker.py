@@ -1,17 +1,18 @@
-"""Leak-free Nested-CV 3D component FP reranker & case-level empty-scan gate.
+"""Leak-free Nested-CV 3D component FP reranker & case-level empty-scan gate (100% From-Scratch).
 
 Trains a strongly L2-regularized logistic regression model (pure NumPy/SciPy L-BFGS-B,
-zero sklearn dependency) on 6-connected candidate components extracted above `tau_grow`
-with `peak_prob >= min_seed`. Features span four modular groups for clean Track A vs
-Track B ablations:
-  1. `prob_morph` (Track A): ensemble probability statistics + 3D morphology/anisotropy.
-  2. `consensus`  (Track A, optional `--member-prob-dirs`): inter-model agreement & std.
-  3. `hu`         (Track A, optional `--ct-dir`): portal-venous HU stats & 3mm ring contrast.
-  4. `liver`      (Track B, optional `--liver-dir`): TotalSegmentator liver overlap/distance.
+zero sklearn dependency, ZERO external data or pretrained weights) on 6-connected candidate
+components extracted above `tau_grow` with `peak_prob >= min_seed`. Features span four
+modular 100% from-scratch groups:
+  1. `prob_morph`: ensemble probability statistics + 3D morphology/anisotropy.
+  2. `consensus` (optional `--member-prob-dirs`): inter-model agreement & std.
+  3. `hu`        (optional `--ct-dir`): portal-venous HU stats & 3mm ring contrast.
+  4. `body_phys` (optional `--ct-dir`): deterministic CT-physics relative body position
+     (`HU > -300` body bbox) and surrounding shell tissue composition (air/fat/parenchyma/bone).
 
 All standardization stats, L2 regularization `C`, component keep threshold `tau_keep`,
 and optional case-level empty-scan gate `tau_empty` are selected STRICTLY inside the
-outer training folds (patient-level CV from `splits_final.json`), and final outer OOF
+outer training folds (patient-level CV from `splits_5fold.json`), and final outer OOF
 binary `{0, 1}` uint8 masks are scored with unmodified `vendor/trials_eval/evaluate.py`.
 """
 
@@ -29,7 +30,6 @@ from scipy.ndimage import (
     binary_closing,
     binary_dilation,
     binary_fill_holes,
-    distance_transform_edt,
     find_objects,
     label as cc_label,
 )
@@ -73,11 +73,14 @@ HU_FEATURES = [
     "hu_ring_contrast",
 ]
 
-LIVER_FEATURES = [
-    "frac_inside_liver",
-    "touches_liver_5mm",
-    "touches_liver_10mm",
-    "log_min_dist_liver_mm",
+BODY_PHYSICS_FEATURES = [
+    "body_rel_x",
+    "body_rel_y",
+    "body_rel_z",
+    "ring_frac_air",
+    "ring_frac_fat",
+    "ring_frac_parenchyma",
+    "ring_frac_bone",
 ]
 
 
@@ -251,7 +254,6 @@ def extract_case_candidates(
     fill_holes: bool = True,
     member_prob_dirs: Optional[Sequence[Path]] = None,
     ct_dir: Optional[Path] = None,
-    liver_dir: Optional[Path] = None,
 ) -> Tuple[CaseRecord, np.ndarray, Tuple[slice, slice, slice] | None]:
     """Extract 6-connected candidates and modular features for one case.
 
@@ -334,36 +336,31 @@ def extract_case_candidates(
 
     ct_sub = None
     ct_pad_bbox = None
+    body_bounds = None  # ((x0, x1), (y0, y1), (z0, z1)) from deterministic HU > -300 body mask
     if ct_dir is not None:
         cp = ct_dir / f"{case_id}_0000.nii.gz"
         if not cp.exists():
             cp = ct_dir / f"{case_id}.nii.gz"
         if cp.exists():
+            ct_img = nib.load(str(cp))
             ring_pad = [max(1, int(np.ceil(3.5 / max(sp, 0.25)))) for sp in spacing]
             ct_pad_bbox = tuple(_pad_slice(gbbox[d], ring_pad[d], gt.shape[d]) for d in range(3))
-            ct_sub = np.asarray(nib.load(str(cp)).dataobj[ct_pad_bbox], dtype=np.float32)
-
-    liver_sub = None
-    liver_dist_sub = None
-    if liver_dir is not None:
-        lp = liver_dir / f"{case_id}.nii.gz"
-        if lp.exists():
-            lmask_full = np.asarray(nib.load(str(lp)).dataobj) > 0
-            if np.any(lmask_full):
-                # Compute exact EDT inside an isotropic +25mm padded union bbox (fast!)
-                lpad = [max(2, int(np.ceil(25.0 / max(sp, 0.25)))) for sp in spacing]
-                ebbox = tuple(_pad_slice(gbbox[d], lpad[d], gt.shape[d]) for d in range(3))
-                l_ext = lmask_full[ebbox]
-                if np.any(l_ext):
-                    dist_ext = distance_transform_edt(~l_ext, sampling=spacing).astype(np.float32)
-                else:
-                    dist_ext = np.full(l_ext.shape, 100.0, dtype=np.float32)
-                rel = tuple(
-                    slice(gbbox[d].start - ebbox[d].start, gbbox[d].stop - ebbox[d].start)
-                    for d in range(3)
+            ct_sub = np.asarray(ct_img.dataobj[ct_pad_bbox], dtype=np.float32)
+            # Fast 4x-strided deterministic patient-body bounds (HU > -300, zero external models!)
+            ds = 4 if min(gt.shape) >= 32 else 1
+            ct_ds = np.asarray(ct_img.dataobj[::ds, ::ds, ::ds], dtype=np.float32)
+            body_ds = ct_ds > -300.0
+            if np.any(body_ds):
+                bx = np.flatnonzero(body_ds.any(axis=(1, 2)))
+                by = np.flatnonzero(body_ds.any(axis=(0, 2)))
+                bz = np.flatnonzero(body_ds.any(axis=(0, 1)))
+                body_bounds = (
+                    (float(bx[0] * ds), float(max(bx[-1] * ds, bx[0] * ds + 1))),
+                    (float(by[0] * ds), float(max(by[-1] * ds, by[0] * ds + 1))),
+                    (float(bz[0] * ds), float(max(bz[-1] * ds, bz[0] * ds + 1))),
                 )
-                liver_sub = l_ext[rel]
-                liver_dist_sub = dist_ext[rel]
+            else:
+                body_bounds = ((0.0, float(gt.shape[0])), (0.0, float(gt.shape[1])), (0.0, float(gt.shape[2])))
 
     raw_cands: List[CandidateCC] = []
     vols: List[float] = []
@@ -428,7 +425,8 @@ def extract_case_candidates(
                 )
                 for d in range(3)
             )
-            ct_patch = np.clip(ct_sub[c_slc], -200.0, 350.0)
+            ct_raw_patch = ct_sub[c_slc]
+            ct_patch = np.clip(ct_raw_patch, -200.0, 350.0)
             m_pad = np.zeros(ct_patch.shape, dtype=bool)
             ins = tuple(
                 slice(
@@ -448,13 +446,19 @@ def extract_case_candidates(
             feats["hu_std_clip"] = float(hu_in.std())
             feats["hu_ring_contrast"] = hu_mean - hu_ring
 
-        if liver_sub is not None and liver_dist_sub is not None:
-            frac_in = float(liver_sub[slc][m].mean())
-            min_d = float(liver_dist_sub[slc][m].min())
-            feats["frac_inside_liver"] = frac_in
-            feats["touches_liver_5mm"] = 1.0 if min_d <= 5.0 else 0.0
-            feats["touches_liver_10mm"] = 1.0 if min_d <= 10.0 else 0.0
-            feats["log_min_dist_liver_mm"] = float(np.log1p(min(min_d, 100.0)))
+            # Pure deterministic CT-physics context (body relative coordinates + shell tissue bands)
+            if body_bounds is not None:
+                cx = gbbox[0].start + 0.5 * (slc[0].start + slc[0].stop)
+                cy = gbbox[1].start + 0.5 * (slc[1].start + slc[1].stop)
+                cz = gbbox[2].start + 0.5 * (slc[2].start + slc[2].stop)
+                feats["body_rel_x"] = float(np.clip((cx - body_bounds[0][0]) / max(body_bounds[0][1] - body_bounds[0][0], 1.0), 0.0, 1.0))
+                feats["body_rel_y"] = float(np.clip((cy - body_bounds[1][0]) / max(body_bounds[1][1] - body_bounds[1][0], 1.0), 0.0, 1.0))
+                feats["body_rel_z"] = float(np.clip((cz - body_bounds[2][0]) / max(body_bounds[2][1] - body_bounds[2][0], 1.0), 0.0, 1.0))
+            ring_raw = ct_raw_patch[ring] if np.any(ring) else ct_raw_patch[m_pad]
+            feats["ring_frac_air"] = float(np.mean(ring_raw < -400.0))
+            feats["ring_frac_fat"] = float(np.mean((ring_raw >= -150.0) & (ring_raw <= -30.0)))
+            feats["ring_frac_parenchyma"] = float(np.mean((ring_raw >= 35.0) & (ring_raw <= 140.0)))
+            feats["ring_frac_bone"] = float(np.mean(ring_raw > 250.0))
 
         # GT overlaps
         gvals = gt_cc_sub[slc][m]
@@ -710,8 +714,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Leak-free Nested-CV 3D CC FP reranker.")
     parser.add_argument("--prob-dir", type=Path, required=True, help="Fused or single-model .npz dir.")
     parser.add_argument("--member-prob-dirs", type=Path, nargs="*", default=None)
-    parser.add_argument("--ct-dir", type=Path, default=None, help="Read-only Dataset501/imagesTr for HU stats.")
-    parser.add_argument("--liver-dir", type=Path, default=None, help="Track B TotalSegmentator masks dir.")
+    parser.add_argument("--ct-dir", type=Path, default=None, help="Read-only Dataset501/imagesTr for deterministic CT physics & HU stats.")
     parser.add_argument("--gt-dir", type=Path, required=True)
     parser.add_argument("--splits-json", type=Path, required=True)
     parser.add_argument("--fold", type=int, default=None, help="Single fold (omit for full 80-case 5-fold OOF).")
@@ -755,7 +758,6 @@ def main() -> None:
             close_iters=args.close_iters,
             member_prob_dirs=args.member_prob_dirs,
             ct_dir=args.ct_dir,
-            liver_dir=args.liver_dir,
         )
         records[cid] = rec
         comps[cid] = comp_clean
@@ -770,7 +772,7 @@ def main() -> None:
                 flush=True,
             )
 
-    # Determine available feature groups
+    # Determine available 100% from-scratch feature groups
     configs: List[Tuple[str, List[str]]] = []
     cur = list(PROB_MORPH_FEATURES)
     if args.ablate:
@@ -780,16 +782,14 @@ def main() -> None:
         if args.ablate:
             configs.append(("prob_morph_consensus", list(cur)))
     if args.ct_dir is not None:
-        cur = cur + HU_FEATURES
+        cur_hu = cur + HU_FEATURES
         if args.ablate:
-            configs.append(("trackA_all_hu", list(cur)))
-    if args.liver_dir is not None:
-        cur = cur + LIVER_FEATURES
+            configs.append(("trackA_all_hu", list(cur_hu)))
+        cur = cur_hu + BODY_PHYSICS_FEATURES
         if args.ablate:
-            configs.append(("trackB_with_liver", list(cur)))
+            configs.append(("trackA_all_physics", list(cur)))
     if not configs:
-        tag = "trackB_full" if args.liver_dir is not None else "trackA_full"
-        configs.append((tag, list(cur)))
+        configs.append(("trackA_full", list(cur)))
 
     summary: Dict[str, Dict[str, float]] = {}
     for tag, fnames in configs:

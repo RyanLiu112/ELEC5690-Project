@@ -40,8 +40,7 @@ class TestCCReranker(unittest.TestCase):
             m1_dir = root / "m1"
             m2_dir = root / "m2"
             ct_dir = root / "ct"
-            liv_dir = root / "liver"
-            for d in (gt_dir, prob_dir, m1_dir, m2_dir, ct_dir, liv_dir):
+            for d in (gt_dir, prob_dir, m1_dir, m2_dir, ct_dir):
                 d.mkdir()
 
             aff = np.diag([1.0, 1.0, 2.0, 1.0])
@@ -55,14 +54,12 @@ class TestCCReranker(unittest.TestCase):
             for i in range(8):
                 cid = f"SYN-{i:02d}"
                 gt = np.zeros(shape, dtype=np.uint8)
-                liver = np.zeros(shape, dtype=np.uint8)
-                liver[2:14, 2:14, 2:12] = 1
                 ct = np.full(shape, 100.0, dtype=np.float32)  # venous liver parenchyma
                 p1 = np.zeros(shape, dtype=np.float32)
                 p2 = np.zeros(shape, dtype=np.float32)
 
                 if i >= 2:
-                    # True spherical hypodense lesion inside liver agreed by both models
+                    # True spherical hypodense lesion agreed by both models
                     gt[5:10, 5:10, 4:9] = 1
                     ct[5:10, 5:10, 4:9] = 35.0
                     p1[5:10, 5:10, 4:9] = 0.95
@@ -75,7 +72,6 @@ class TestCCReranker(unittest.TestCase):
 
                 pf = 0.5 * (p1 + p2)  # peak on FP = 0.555 >= min_seed=0.45
                 nib.save(nib.Nifti1Image(gt, aff), str(gt_dir / f"{cid}.nii.gz"))
-                nib.save(nib.Nifti1Image(liver, aff), str(liv_dir / f"{cid}.nii.gz"))
                 nib.save(nib.Nifti1Image(ct, aff), str(ct_dir / f"{cid}_0000.nii.gz"))
                 for d, arr in ((prob_dir, pf), (m1_dir, p1), (m2_dir, p2)):
                     np.savez_compressed(
@@ -91,7 +87,6 @@ class TestCCReranker(unittest.TestCase):
                     min_seed=0.45,
                     member_prob_dirs=[m1_dir, m2_dir],
                     ct_dir=ct_dir,
-                    liver_dir=liv_dir,
                 )
                 records[cid] = rec
                 comps[cid] = comp_c
@@ -106,7 +101,7 @@ class TestCCReranker(unittest.TestCase):
                 MOD.PROB_MORPH_FEATURES
                 + MOD.CONSENSUS_FEATURES
                 + MOD.HU_FEATURES
-                + MOD.LIVER_FEATURES
+                + MOD.BODY_PHYSICS_FEATURES
             )
             kept, meta = MOD.run_nested_reranker(
                 records, outer_folds, feat_names=fnames, use_empty_gate=True

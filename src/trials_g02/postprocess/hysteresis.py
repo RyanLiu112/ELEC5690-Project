@@ -60,8 +60,6 @@ def hysteresis_postprocess(
     spacing: Tuple[float, float, float] = (1.0, 1.0, 1.0),
     config: HysteresisConfig = HysteresisConfig(),
     z_axis: int = 2,
-    liver_mask: Optional[np.ndarray] = None,
-    liver_dilate_mm: float = 8.0,
 ) -> np.ndarray:
     """Convert a 3D foreground probability volume [0, 1] into a binary {0, 1} uint8 mask.
 
@@ -70,8 +68,6 @@ def hysteresis_postprocess(
         spacing: Voxel spacing matching `prob_map` axis order (mm).
         config: Hysteresis & physical-prior thresholds.
         z_axis: Axial slice axis index (2 for NIfTI X,Y,Z; 0 for SimpleITK/nnU-Net Z,Y,X).
-        liver_mask: Optional Track B binary liver mask in the same grid.
-        liver_dilate_mm: Margin outside liver contour to preserve subcapsular lesions.
     """
     if prob_map.ndim != 3:
         raise ValueError(f"Expected 3D probability map, got shape {prob_map.shape}")
@@ -81,15 +77,6 @@ def hysteresis_postprocess(
     grow_mask = prob_map >= config.tau_grow
     if not np.any(grow_mask):
         return np.zeros(prob_map.shape, dtype=np.uint8)
-
-    if liver_mask is not None and np.any(liver_mask > 0):
-        from trials_g02.data.liver_roi import gate_predictions_by_liver
-
-        grow_mask = gate_predictions_by_liver(
-            grow_mask.astype(np.uint8), liver_mask, spacing=spacing, dilate_mm=liver_dilate_mm
-        ).astype(bool)
-        if not np.any(grow_mask):
-            return np.zeros(prob_map.shape, dtype=np.uint8)
 
     # Crop to tight candidate bbox before 3D connected components (~50x faster on 512x512x600 CT)
     bbox = _tight_bbox_3d(grow_mask)

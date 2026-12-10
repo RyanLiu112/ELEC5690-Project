@@ -8,8 +8,8 @@ the single target factor (equal seed, epochs, network, patch size, and LR budget
 - `nnUNetTrainer_TriALS_InstUniform_250ep`     : + OOD aug + uniform lesion-instance sampling
 - `nnUNetTrainer_TriALS_InstVol_250ep`         : + OOD aug + volume-weighted instance sampling
 - `nnUNetTrainer_TriALS_InstVolBlob_250ep`     : + OOD aug + volume-weighted sampling + Blob Loss
-- `nnUNetTrainer_TriALS_InstVolBlob_500ep`     : Full 500-epoch proposed model (Track A final)
-- `nnUNetTrainer_TriALS_InstVolBlob_FT250ep`   : Fine-tuning LR schedule (1e-3) for Track B pretraining
+- `nnUNetTrainer_TriALS_InstVolBlob_500ep`     : Full 500-epoch multi-window model (100% from scratch)
+- `nnUNetTrainer_TriALS_InstVolRaw_500ep`      : Full 500-epoch raw-HU model (100% from scratch)
 """
 
 from __future__ import annotations
@@ -226,7 +226,7 @@ class nnUNetTrainer_TriALS_InstVolBlob_250ep(_TriALSBaseTrainer):
     TRIALS_BLOB_WEIGHT = 0.5
 
 
-# --- Full 5-Fold Production & Track B Fine-Tuning Variants ---
+# --- Full 5-Fold Production & Pure From-Scratch Scaling Variants ---
 
 class nnUNetTrainer_TriALS_500ep(_TriALSBaseTrainer):
     TRIALS_NUM_EPOCHS = 500
@@ -361,13 +361,3 @@ class nnUNetTrainer_TriALS_TopK10_250ep(_TriALSBaseTrainer):
 
     TRIALS_NUM_EPOCHS = 250
     TRIALS_TOPK_CE_PERCENT = 10.0
-
-
-class nnUNetTrainer_TriALS_InstVolBlob_FT250ep(_TriALSBaseTrainer):
-    """Lower initial LR (1e-3) for fine-tuning pretrained 3D backbones (e.g., nnFoundationCNN)."""
-
-    TRIALS_NUM_EPOCHS = 250
-    TRIALS_INITIAL_LR = 1e-3
-    TRIALS_USE_OOD_AUG = True
-    TRIALS_SAMPLING_MODE = "inv_sqrt_vol"
-    TRIALS_BLOB_WEIGHT = 0.5

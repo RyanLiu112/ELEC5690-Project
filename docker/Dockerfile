@@ -15,10 +15,6 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PYTHONPATH=/user:/user/pkg \
     nnUNet_extTrainer=/user/pkg/trials_g02/nnunet_ext/trainers \
-    TOTALSEG_WEIGHTS_PATH=/user/totalseg_weights \
-    TOTALSEG_HOME_DIR=/user/totalseg_weights \
-    HF_HUB_OFFLINE=1 \
-    TRANSFORMERS_OFFLINE=1 \
     OMP_NUM_THREADS=4
 
 WORKDIR /user
