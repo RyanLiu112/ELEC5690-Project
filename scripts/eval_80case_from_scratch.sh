@@ -74,8 +74,12 @@ if d: print(d['dataset_name'], d['plans'], d['config'], d['trainer'])
   mkdir -p "$od/oof_raw_preds" "$od/oof_probs"
   for fold in 0 1 2 3 4; do
     vdir="$mdir/fold_${fold}/validation"
-    for f in "$vdir"/TriALS-*.nii.gz; do [[ -e "$f" ]] && ln -sfn "$f" "$od/oof_raw_preds/$(basename "$f")"; done
-    for f in "$vdir"/TriALS-*.npz; do [[ -e "$f" ]] && ln -sfn "$f" "$od/oof_probs/$(basename "$f")"; done
+    for f in "$vdir"/TriALS-*.nii.gz; do
+      [[ -e "$f" && ! -e "$od/oof_raw_preds/$(basename "$f")" ]] && ln -s "$f" "$od/oof_raw_preds/$(basename "$f")" || true
+    done
+    for f in "$vdir"/TriALS-*.npz; do
+      [[ -e "$f" && ! -e "$od/oof_probs/$(basename "$f")" ]] && ln -s "$f" "$od/oof_probs/$(basename "$f")" || true
+    done
   done
 
   if [[ ! -f "$od/official_raw/metrics.csv" ]]; then

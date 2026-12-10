@@ -20,6 +20,7 @@ import argparse
 from concurrent.futures import ProcessPoolExecutor, as_completed
 import itertools
 import json
+import multiprocessing as mp
 from pathlib import Path
 import sys
 from typing import Any, Dict, List, Optional, Sequence, Tuple
@@ -704,7 +705,7 @@ def nested_cv_calibrate(
             if idx % 10 == 0 or idx == len(all_ids):
                 print(f"[Calibrate] Cached {idx}/{len(all_ids)} cases", flush=True)
     else:
-        with ProcessPoolExecutor(max_workers=workers) as ex:
+        with ProcessPoolExecutor(max_workers=workers, mp_context=mp.get_context("spawn")) as ex:
             futs = [
                 ex.submit(_evaluate_one_case_all_configs, cid, prob_dir, gt_dir, grid_dicts)
                 for cid in all_ids
@@ -749,9 +750,13 @@ def nested_cv_calibrate(
         for t in decode_tasks:
             _decode_and_save_case(t)
     else:
-        with ProcessPoolExecutor(max_workers=min(workers, 12, len(decode_tasks))) as ex:
+        with ProcessPoolExecutor(
+            max_workers=min(workers, 12, len(decode_tasks)),
+            mp_context=mp.get_context("spawn"),
+        ) as ex:
             for fut in as_completed([ex.submit(_decode_and_save_case, t) for t in decode_tasks]):
                 fut.result()
+    print(f"[Calibrate] Decoded {len(decode_tasks)} cases; running official_eval...", flush=True)
 
     print("[Calibrate] Verifying final nested OOF predictions with unmodified official evaluate.py...", flush=True)
     nested_metrics = run_official_eval(

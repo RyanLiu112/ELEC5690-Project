@@ -10,6 +10,8 @@ from __future__ import annotations
 import argparse
 from concurrent.futures import ProcessPoolExecutor, as_completed
 import json
+import multiprocessing as mp
+import os
 from pathlib import Path
 from typing import List, Tuple
 
@@ -48,11 +50,15 @@ def _fuse_single_case(
     mask = (fused >= 0.5).astype(np.uint8)
     nib.save(nib.Nifti1Image(mask, gt_img.affine, gt_img.header.copy()), str(pred_dir / f"{cid}.nii.gz"))
     if save_probs:
-        # Save compact fp16 in nnU-Net (Z, Y, X) layout so load_prob_volume reads seamlessly
-        np.savez_compressed(
-            str(prob_out / f"{cid}.npz"),
-            probabilities=np.transpose(fused, (2, 1, 0)).astype(np.float16),
-        )
+        # Atomic save of compact fp16 in nnU-Net (Z, Y, X) layout so load_prob_volume reads seamlessly
+        dst = prob_out / f"{cid}.npz"
+        tmp = prob_out / f".{cid}.tmp.{os.getpid()}.npz"
+        with open(tmp, "wb") as f_out:
+            np.savez_compressed(
+                f_out,
+                probabilities=np.transpose(fused, (2, 1, 0)).astype(np.float16),
+            )
+        os.replace(tmp, dst)
     return cid
 
 
@@ -106,7 +112,7 @@ def main() -> None:
                 print(f"[Ensemble] Fused {idx}/{len(tasks)} cases", flush=True)
     else:
         done = 0
-        with ProcessPoolExecutor(max_workers=n_workers) as pool:
+        with ProcessPoolExecutor(max_workers=n_workers, mp_context=mp.get_context("spawn")) as pool:
             futs = [pool.submit(_fuse_single_case, t) for t in tasks]
             for fut in as_completed(futs):
                 fut.result()
@@ -123,7 +129,9 @@ def main() -> None:
     }
     (args.out_dir / "ensemble_meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
 
+    print(f"[Ensemble] Running official_eval on {len(case_ids)} cases -> {args.out_dir / 'official_argmax'}", flush=True)
     metrics = run_official_eval(case_ids, pred_dir, args.gt_dir, args.out_dir / "official_argmax")
+    print(f"[Ensemble] official_eval done; running diagnostics...", flush=True)
     diag = run_diagnostics(case_ids, pred_dir, args.gt_dir, args.out_dir / "diagnostics_argmax")
     print("[Ensemble argmax official 6 metrics]", json.dumps(metrics, indent=2), flush=True)
     print("[Ensemble argmax diagnostics]", json.dumps(diag, indent=2), flush=True)
