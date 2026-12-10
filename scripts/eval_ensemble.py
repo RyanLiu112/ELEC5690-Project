@@ -8,9 +8,10 @@ optional leak-free Nested-CV 3D Hysteresis calibration on the ensembled probabil
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ProcessPoolExecutor, as_completed
 import json
 from pathlib import Path
-from typing import List
+from typing import List, Tuple
 
 import nibabel as nib
 import numpy as np
@@ -18,6 +19,41 @@ import numpy as np
 from trials_g02.eval.diagnostics import run_diagnostics
 from trials_g02.eval.official_eval import run_official_eval
 from trials_g02.postprocess.calibrate import load_prob_volume, nested_cv_calibrate
+
+
+def _fuse_single_case(
+    task: Tuple[str, List[Path], List[float], str, Path, Path, Path, bool]
+) -> str:
+    cid, prob_dirs, weights, fusion, gt_dir, pred_dir, prob_out, save_probs = task
+    gt_img = nib.load(str(gt_dir / f"{cid}.nii.gz"))
+    arith = None
+    log_geom = None
+    for d, w in zip(prob_dirs, weights):
+        p_file = d / f"{cid}.npz"
+        if not p_file.exists():
+            p_file = d / f"{cid}.nii.gz"
+        p = load_prob_volume(p_file)
+        if fusion in ("arith", "hybrid"):
+            arith = (p * w) if arith is None else (arith + p * w)
+        if fusion in ("geom", "hybrid"):
+            lp = np.log(np.clip(p, 1e-6, 1.0)) * w
+            log_geom = lp if log_geom is None else (log_geom + lp)
+    if fusion == "arith":
+        fused = arith
+    elif fusion == "geom":
+        fused = np.exp(log_geom)
+    else:
+        fused = 0.5 * arith + 0.5 * np.exp(log_geom)
+    assert fused is not None
+    mask = (fused >= 0.5).astype(np.uint8)
+    nib.save(nib.Nifti1Image(mask, gt_img.affine, gt_img.header.copy()), str(pred_dir / f"{cid}.nii.gz"))
+    if save_probs:
+        # Save compact fp16 in nnU-Net (Z, Y, X) layout so load_prob_volume reads seamlessly
+        np.savez_compressed(
+            str(prob_out / f"{cid}.npz"),
+            probabilities=np.transpose(fused, (2, 1, 0)).astype(np.float16),
+        )
+    return cid
 
 
 def main() -> None:
@@ -57,37 +93,26 @@ def main() -> None:
     if args.save_probs or args.calibrate:
         prob_out.mkdir(parents=True, exist_ok=True)
 
-    for idx, cid in enumerate(case_ids, start=1):
-        gt_img = nib.load(str(args.gt_dir / f"{cid}.nii.gz"))
-        arith = None
-        log_geom = None
-        for d, w in zip(args.prob_dirs, weights):
-            p_file = d / f"{cid}.npz"
-            if not p_file.exists():
-                p_file = d / f"{cid}.nii.gz"
-            p = load_prob_volume(p_file)
-            if args.fusion in ("arith", "hybrid"):
-                arith = (p * w) if arith is None else (arith + p * w)
-            if args.fusion in ("geom", "hybrid"):
-                lp = np.log(np.clip(p, 1e-6, 1.0)) * w
-                log_geom = lp if log_geom is None else (log_geom + lp)
-        if args.fusion == "arith":
-            fused = arith
-        elif args.fusion == "geom":
-            fused = np.exp(log_geom)
-        else:
-            fused = 0.5 * arith + 0.5 * np.exp(log_geom)
-        assert fused is not None
-        mask = (fused >= 0.5).astype(np.uint8)
-        nib.save(nib.Nifti1Image(mask, gt_img.affine, gt_img.header.copy()), str(pred_dir / f"{cid}.nii.gz"))
-        if args.save_probs or args.calibrate:
-            # Save compact fp16 in nnU-Net (Z, Y, X) layout so load_prob_volume reads seamlessly
-            np.savez_compressed(
-                str(prob_out / f"{cid}.npz"),
-                probabilities=np.transpose(fused, (2, 1, 0)).astype(np.float16),
-            )
-        if idx % 10 == 0 or idx == len(case_ids):
-            print(f"[Ensemble] Fused {idx}/{len(case_ids)} cases", flush=True)
+    save_probs = bool(args.save_probs or args.calibrate)
+    tasks = [
+        (cid, args.prob_dirs, weights, args.fusion, args.gt_dir, pred_dir, prob_out, save_probs)
+        for cid in case_ids
+    ]
+    n_workers = max(1, min(int(args.workers), 12, len(tasks)))
+    if n_workers == 1:
+        for idx, t in enumerate(tasks, start=1):
+            _fuse_single_case(t)
+            if idx % 10 == 0 or idx == len(tasks):
+                print(f"[Ensemble] Fused {idx}/{len(tasks)} cases", flush=True)
+    else:
+        done = 0
+        with ProcessPoolExecutor(max_workers=n_workers) as pool:
+            futs = [pool.submit(_fuse_single_case, t) for t in tasks]
+            for fut in as_completed(futs):
+                fut.result()
+                done += 1
+                if done % 10 == 0 or done == len(tasks):
+                    print(f"[Ensemble] Fused {done}/{len(tasks)} cases", flush=True)
 
     meta = {
         "prob_dirs": [str(p) for p in args.prob_dirs],

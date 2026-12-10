@@ -19,6 +19,7 @@ EVAL_PY="/opt/trials_venv/bin/python"
 [[ -x "$EVAL_PY" ]] || EVAL_PY="$(command -v python3)"
 EW="${EVAL_WORKERS:-8}"
 RUN_RERANKER="${RUN_RERANKER:-1}"
+ENSEMBLE_PRESETS="${ENSEMBLE_PRESETS:-v2 v3}"
 
 SPLITS="$REPO_ROOT/artifacts/splits_5fold.json"
 GT501="$TRIALS_WORK_DIR/nnUNet_raw/Dataset501_TriALS_Venous/labelsTr"
@@ -122,7 +123,7 @@ P_SSL507_TOPK="$(ls -d "$EVAL_SSL"/uncropped/DS507__PretrainedTrainer_TriALS_Blo
 P_SSL507_VIT="$(ls -d "$EVAL_SSL"/uncropped/DS507__PretrainedTrainer_Primusx*__*nnFoundationViT*__3d_fullres 2>/dev/null | head -n 1 || true)"
 P_TB503_L="$(ls -d "$TRIALS_WORK_DIR"/eval_trackb/uncropped/DS503__*ResEncUNetL* 2>/dev/null | head -n 1 || true)"
 P_TB504_L="$(ls -d "$TRIALS_WORK_DIR"/eval_trackb/uncropped/DS504__*ResEncUNetL* 2>/dev/null | head -n 1 || true)"
-P_A_RAW025="$RES_A/Dataset501_TriALS_Venous/nnUNetTrainer_TriALS_BlobRaw025_250ep__nnUNetResEncUNetLPlans__3d_fullres/fold_0/validation"
+P_A_RAW025="$RES_A/Dataset501_TriALS_Venous/nnUNetTrainer_TriALS_InstVolRaw_250ep__nnUNetResEncUNetLPlans__3d_fullres/fold_0/validation"
 P_A_MW05="$RES_A/Dataset502_TriALS_Venous_MW/nnUNetTrainer_TriALS_InstVolBlob_250ep__nnUNetResEncUNetLPlans__3d_fullres/fold_0/validation"
 P_A_B2L="$RES_A/Dataset501_TriALS_Venous/nnUNetTrainer_TriALS_250ep__nnUNetResEncUNetLPlans__3d_fullres/fold_0/validation"
 P_A_M3="$RES_A/Dataset502_TriALS_Venous_MW/nnUNetTrainer_TriALS_InstVolBlob_250ep__nnUNetResEncUNetMPlans__3d_fullres/fold_0/validation"
@@ -170,7 +171,7 @@ run_f0_ens() {
       --splits-json "$SPLITS" --fold 0 --gt-dir "$GT501" --out-dir "$out" \
       --save-probs --workers "$EW" || true
   fi
-  for preset in v2 v3; do
+  for preset in $ENSEMBLE_PRESETS; do
     if [[ -d "$out/probs_fused" && ! -f "$out/calibrated_${preset}/nested_oof_official_metrics/metrics.csv" ]]; then
       "$EVAL_PY" -m trials_g02.postprocess.calibrate --splits "$SPLITS" --fold 0 --inner-k 4 \
         --grid-preset "$preset" --workers "$EW" --prob-dir "$out/probs_fused" --gt-dir "$GT501" \

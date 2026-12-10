@@ -32,6 +32,9 @@ EVAL_PY="/opt/trials_venv/bin/python"
 [[ -x "$EVAL_PY" ]] || EVAL_PY="$(command -v python3)"
 EW="${EVAL_WORKERS:-8}"
 RUN_RERANKER="${RUN_RERANKER:-1}"
+SINGLE_PRESETS="${SINGLE_PRESETS:-v2 v3}"
+ENSEMBLE_PRESETS="${ENSEMBLE_PRESETS:-v3}"
+FAST_CORE_ONLY="${FAST_CORE_ONLY:-0}"
 
 GT501="$nnUNet_raw/Dataset501_TriALS_Venous/labelsTr"
 CT501="$nnUNet_raw/Dataset501_TriALS_Venous/imagesTr"
@@ -206,7 +209,7 @@ pool_and_eval_cv5() {
     "$EVAL_PY" -m trials_g02.eval.diagnostics --splits-json "$SPLITS" \
       --pred-dir "$oof_raw" --gt-dir "$GT501" --out-dir "$out/diagnostics_raw" || true
   fi
-  for preset in v2 v3; do
+  for preset in $SINGLE_PRESETS; do
     if [[ ! -f "$out/calibrated_${preset}/nested_oof_official_metrics/metrics.csv" ]]; then
       echo "[80-OOF $tag] Nested 5-fold Hysteresis ($preset, 80 cases)..."
       "$EVAL_PY" -m trials_g02.postprocess.calibrate --splits "$SPLITS" --grid-preset "$preset" \
@@ -266,7 +269,7 @@ run_oof80_ens() {
       --splits-json "$SPLITS" --gt-dir "$GT501" --out-dir "$out" \
       --save-probs --workers "$EW" || true
   fi
-  for preset in v2 v3; do
+  for preset in $ENSEMBLE_PRESETS; do
     if [[ -d "$out/probs_fused" && ! -f "$out/calibrated_${preset}/nested_oof_official_metrics/metrics.csv" ]]; then
       echo "[80-OOF-ENS $name] Nested 5-fold Hysteresis ($preset, 80 cases)..."
       "$EVAL_PY" -m trials_g02.postprocess.calibrate --splits "$SPLITS" --grid-preset "$preset" \
@@ -287,36 +290,35 @@ run_oof80_ens() {
   fi
 }
 
-# Track-A Scratch 80-case ensembles
+# Core Flagship 80-Case Ensembles (Run FIRST so FAST_CORE_ONLY=1 covers ALL paradigms!)
 run_oof80_ens arith  "M5Lrawb025_M5Lb05"                  equal       M5_ResEncL_raw_b025 M5_ResEncL_b05
-run_oof80_ens hybrid "M5Lrawb025_M5Lb05_hybrid"           equal       M5_ResEncL_raw_b025 M5_ResEncL_b05
 run_oof80_ens arith  "M5Lrawb025_M5Lb05_M3"               equal       M5_ResEncL_raw_b025 M5_ResEncL_b05 M3
-run_oof80_ens hybrid "M5Lrawb025_M5Lb05_M3_hybrid"        equal       M5_ResEncL_raw_b025 M5_ResEncL_b05 M3
 run_oof80_ens arith  "TrackA_4m_B1_M3_M5raw_M5mw"         equal       B1 M3 M5_ResEncL_raw_b025 M5_ResEncL_b05
-
-# Pure Track-B SSL Multi-FOV 80-case ensembles
 run_oof80_ens arith  "SSL507b025_SSL505plain"             equal       SSL507_CNN_Blob025 SSL505_CNN_Plain
-run_oof80_ens hybrid "SSL507b025_SSL505plain_hyb"         equal       SSL507_CNN_Blob025 SSL505_CNN_Plain
 run_oof80_ens arith  "SSL507b025_SSL505b025"              equal       SSL507_CNN_Blob025 SSL505_CNN_Blob025
-run_oof80_ens hybrid "SSL507b025_SSL505b025_hyb"          equal       SSL507_CNN_Blob025 SSL505_CNN_Blob025
 run_oof80_ens arith  "SSL507b025_SSL505plain_SSL505b025"  equal       SSL507_CNN_Blob025 SSL505_CNN_Plain SSL505_CNN_Blob025
-run_oof80_ens hybrid "SSL507b025_SSL505plain_SSL505b025_hyb" equal    SSL507_CNN_Blob025 SSL505_CNN_Plain SSL505_CNN_Blob025
-
-# Cross-Paradigm Track-B SSL + Track-A Scratch 80-case Super-Ensembles
-run_oof80_ens arith  "SSL507b025_M5Lraw"                  equal       SSL507_CNN_Blob025 M5_ResEncL_raw_b025
-run_oof80_ens hybrid "SSL507b025_M5Lraw_hyb"              equal       SSL507_CNN_Blob025 M5_ResEncL_raw_b025
 run_oof80_ens arith  "SSL507b025_M5Lraw_M5Lb05"           equal       SSL507_CNN_Blob025 M5_ResEncL_raw_b025 M5_ResEncL_b05
-run_oof80_ens hybrid "SSL507b025_M5Lraw_M5Lb05_hyb"       equal       SSL507_CNN_Blob025 M5_ResEncL_raw_b025 M5_ResEncL_b05
-run_oof80_ens arith  "SSL507b025_M5Lraw_M5Lb05_wSSL2"     "2,1,1"     SSL507_CNN_Blob025 M5_ResEncL_raw_b025 M5_ResEncL_b05
-run_oof80_ens arith  "SSL507b025_M5Lraw_M5Lb05_M3"        equal       SSL507_CNN_Blob025 M5_ResEncL_raw_b025 M5_ResEncL_b05 M3
 run_oof80_ens arith  "GRAND80_SSL507_SSL505plain_M5raw_M5mw"     equal       SSL507_CNN_Blob025 SSL505_CNN_Plain M5_ResEncL_raw_b025 M5_ResEncL_b05
 run_oof80_ens hybrid "GRAND80_SSL507_SSL505plain_M5raw_M5mw_hyb" equal       SSL507_CNN_Blob025 SSL505_CNN_Plain M5_ResEncL_raw_b025 M5_ResEncL_b05
-run_oof80_ens arith  "GRAND80_SSL507_SSL505plain_M5raw_M5mw_w"   "2,1.5,1,1" SSL507_CNN_Blob025 SSL505_CNN_Plain M5_ResEncL_raw_b025 M5_ResEncL_b05
-run_oof80_ens arith  "GRAND80_SSL507_SSL505_M5raw_M5mw"          equal       SSL507_CNN_Blob025 SSL505_CNN_Blob025 M5_ResEncL_raw_b025 M5_ResEncL_b05
-run_oof80_ens hybrid "GRAND80_SSL507_SSL505_M5raw_M5mw_hyb"      equal       SSL507_CNN_Blob025 SSL505_CNN_Blob025 M5_ResEncL_raw_b025 M5_ResEncL_b05
 run_oof80_ens arith  "GRAND80_SSL3_M5raw_M5mw"                   equal       SSL507_CNN_Blob025 SSL505_CNN_Plain SSL505_CNN_Blob025 M5_ResEncL_raw_b025 M5_ResEncL_b05
-run_oof80_ens hybrid "GRAND80_SSL3_M5raw_M5mw_hyb"               equal       SSL507_CNN_Blob025 SSL505_CNN_Plain SSL505_CNN_Blob025 M5_ResEncL_raw_b025 M5_ResEncL_b05
 run_oof80_ens arith  "GRAND80_ALL6"                              equal       SSL507_CNN_Blob025 SSL505_CNN_Plain SSL505_CNN_Blob025 M5_ResEncL_raw_b025 M5_ResEncL_b05 M3
+
+if (( FAST_CORE_ONLY == 0 )); then
+  run_oof80_ens hybrid "M5Lrawb025_M5Lb05_hybrid"           equal       M5_ResEncL_raw_b025 M5_ResEncL_b05
+  run_oof80_ens hybrid "M5Lrawb025_M5Lb05_M3_hybrid"        equal       M5_ResEncL_raw_b025 M5_ResEncL_b05 M3
+  run_oof80_ens hybrid "SSL507b025_SSL505plain_hyb"         equal       SSL507_CNN_Blob025 SSL505_CNN_Plain
+  run_oof80_ens hybrid "SSL507b025_SSL505b025_hyb"          equal       SSL507_CNN_Blob025 SSL505_CNN_Blob025
+  run_oof80_ens hybrid "SSL507b025_SSL505plain_SSL505b025_hyb" equal    SSL507_CNN_Blob025 SSL505_CNN_Plain SSL505_CNN_Blob025
+  run_oof80_ens arith  "SSL507b025_M5Lraw"                  equal       SSL507_CNN_Blob025 M5_ResEncL_raw_b025
+  run_oof80_ens hybrid "SSL507b025_M5Lraw_hyb"              equal       SSL507_CNN_Blob025 M5_ResEncL_raw_b025
+  run_oof80_ens hybrid "SSL507b025_M5Lraw_M5Lb05_hyb"       equal       SSL507_CNN_Blob025 M5_ResEncL_raw_b025 M5_ResEncL_b05
+  run_oof80_ens arith  "SSL507b025_M5Lraw_M5Lb05_wSSL2"     "2,1,1"     SSL507_CNN_Blob025 M5_ResEncL_raw_b025 M5_ResEncL_b05
+  run_oof80_ens arith  "SSL507b025_M5Lraw_M5Lb05_M3"        equal       SSL507_CNN_Blob025 M5_ResEncL_raw_b025 M5_ResEncL_b05 M3
+  run_oof80_ens arith  "GRAND80_SSL507_SSL505plain_M5raw_M5mw_w"   "2,1.5,1,1" SSL507_CNN_Blob025 SSL505_CNN_Plain M5_ResEncL_raw_b025 M5_ResEncL_b05
+  run_oof80_ens arith  "GRAND80_SSL507_SSL505_M5raw_M5mw"          equal       SSL507_CNN_Blob025 SSL505_CNN_Blob025 M5_ResEncL_raw_b025 M5_ResEncL_b05
+  run_oof80_ens hybrid "GRAND80_SSL507_SSL505_M5raw_M5mw_hyb"      equal       SSL507_CNN_Blob025 SSL505_CNN_Blob025 M5_ResEncL_raw_b025 M5_ResEncL_b05
+  run_oof80_ens hybrid "GRAND80_SSL3_M5raw_M5mw_hyb"               equal       SSL507_CNN_Blob025 SSL505_CNN_Plain SSL505_CNN_Blob025 M5_ResEncL_raw_b025 M5_ResEncL_b05
+fi
 
 # ------------------------------------------------------------------
 # 4. Publish Ranked Fold-0 + 80-Case Summaries & Paired Stats BEFORE Reranker!
