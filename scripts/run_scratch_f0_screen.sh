@@ -30,12 +30,16 @@ mkdir -p "$MPLCONFIGDIR"
 # Ensure custom trainers are registered into current nnunetv2 environment
 python "$REPO_ROOT/scripts/register_trainers.py"
 
-# Ensure Dataset501 has ResEnc-XL plans & 3d_lowres preprocessed (fast, idempotent)
+# Ensure Dataset501 has ResEnc-XL plans & 3d_lowres preprocessed (NEVER clobber existing 3d_fullres!)
 XL_PLANS_JSON="$nnUNet_preprocessed/Dataset501_TriALS_Venous/nnUNetResEncUNetXLPlans.json"
-XL_PP_DIR="$nnUNet_preprocessed/Dataset501_TriALS_Venous/nnUNetResEncUNetXLPlans_3d_fullres"
-if [[ ! -f "$XL_PLANS_JSON" || ! -d "$XL_PP_DIR" ]]; then
-  echo "[Prep] Planning & preprocessing Dataset501 for nnUNetPlannerResEncXL..."
-  nnUNetv2_plan_and_preprocess -d 501 -pl nnUNetPlannerResEncXL -c 3d_fullres -np 16 || true
+FULLRES_PP_DIR="$nnUNet_preprocessed/Dataset501_TriALS_Venous/nnUNetPlans_3d_fullres"
+if [[ ! -f "$XL_PLANS_JSON" ]]; then
+  echo "[Prep] Planning Dataset501 for nnUNetPlannerResEncXL (--no_pp to preserve existing nnUNetPlans_3d_fullres)..."
+  nnUNetv2_plan_and_preprocess -d 501 -pl nnUNetPlannerResEncXL --no_pp || true
+fi
+if (( $(ls -1 "$FULLRES_PP_DIR"/*.b2nd 2>/dev/null | wc -l || true) < 160 )); then
+  echo "[Prep] Preprocessing missing Dataset501 3d_fullres cases..."
+  nnUNetv2_preprocess -d 501 -plans_name nnUNetResEncUNetXLPlans -c 3d_fullres -np 16 || true
 fi
 
 # Detect which Dataset501 plans file offers a genuine 3d_lowres global-FOV config

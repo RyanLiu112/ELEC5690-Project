@@ -37,6 +37,19 @@ print(d['dataset_id'], d['dataset_name'], d['plans'], d['config'], d['trainer'])
 "
 )
 
+# Wait if another job is regenerating preprocessed data (prevent FileNotFoundError race)
+DATA_ID="$(python -c "import json; print(json.load(open('$nnUNet_preprocessed/$ds_name/${plans}.json'))['configurations']['$cfg']['data_identifier'])" 2>/dev/null || echo 'nnUNetPlans_3d_fullres')"
+PP_DIR="$nnUNet_preprocessed/$ds_name/$DATA_ID"
+for _w in $(seq 1 60); do
+  n_b2nd="$(ls -1 "$PP_DIR"/*.b2nd 2>/dev/null | wc -l || true)"
+  if (( n_b2nd >= 160 )); then
+    echo "[Prep Check] $PP_DIR ready ($n_b2nd .b2nd files)."
+    break
+  fi
+  echo "[Prep Check] Waiting for $PP_DIR ($n_b2nd/160 .b2nd files)..."
+  sleep 15
+done
+
 # Ensure frozen 5-fold splits are synced
 cp -f "$REPO_ROOT/artifacts/splits_5fold.json" "$nnUNet_preprocessed/$ds_name/splits_final.json"
 
@@ -82,9 +95,18 @@ while true; do
   sleep 120
 done
 
-for p in "${PIDS[@]}"; do wait "$p" || true; done
+for idx in "${!PIDS[@]}"; do
+  p="${PIDS[$idx]}"
+  fold="${FOLDS_ARR[$idx]}"
+  if ! wait "$p"; then
+    echo "!!! [ERROR | $EXP_KEY | fold $fold FAILED] Last 40 lines of $LOG_DIR/fold_${fold}.log:"
+    tail -n 40 "$LOG_DIR/fold_${fold}.log" 2>/dev/null || true
+  fi
+done
 
-echo "========== [$EXP_KEY GPU TRAINING COMPLETE] Running fast pure from-scratch 80-case update... =========="
-timeout 1200 env RUN_RERANKER=0 EVAL_WORKERS=16 bash "$REPO_ROOT/scripts/eval_80case_from_scratch.sh" || true
+if [[ "${SKIP_FINAL_EVAL:-0}" != "1" ]]; then
+  echo "========== [$EXP_KEY GPU TRAINING COMPLETE] Running fast pure from-scratch 80-case update... =========="
+  timeout 1200 env RUN_RERANKER=0 EVAL_WORKERS=16 bash "$REPO_ROOT/scripts/eval_80case_from_scratch.sh" || true
+fi
 echo "========== [PURE FROM-SCRATCH CV5 COMPLETE | $EXP_KEY] $(date -u '+%Y-%m-%d %H:%M:%S UTC') =========="
 sleep 60
