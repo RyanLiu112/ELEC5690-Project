@@ -195,13 +195,15 @@ fi
 run_scratch_ens arith  "M5Lraw500_M5Lmw500"           equal M5_ResEncL_raw_b025_500ep M5_ResEncL_b05_500ep
 run_scratch_ens hybrid "M5Lraw500_M5Lmw500_hyb"       equal M5_ResEncL_raw_b025_500ep M5_ResEncL_b05_500ep
 run_scratch_ens arith  "M5Lraw500_M5Lmw500_M3"        equal M5_ResEncL_raw_b025_500ep M5_ResEncL_b05_500ep M3
-run_scratch_ens hybrid "M5Lraw500_M5Lmw500_M3_hyb"    equal M5_ResEncL_raw_b025_500ep M5_ResEncL_b05_500ep M3
-run_scratch_ens arith  "M5Lraw500_M5Lmw500_M3_B1"     equal M5_ResEncL_raw_b025_500ep M5_ResEncL_b05_500ep M3 B1
 run_scratch_ens arith  "SCRATCH_LowRes_L500_MW500"    equal C1_LowRes_raw_b025 M5_ResEncL_raw_b025_500ep M5_ResEncL_b05_500ep
 run_scratch_ens hybrid "SCRATCH_LowRes_L500_MW500_hyb" equal C1_LowRes_raw_b025 M5_ResEncL_raw_b025_500ep M5_ResEncL_b05_500ep
 run_scratch_ens arith  "SCRATCH_LowRes_L500_MW500_w"  "0.25,0.375,0.375" C1_LowRes_raw_b025 M5_ResEncL_raw_b025_500ep M5_ResEncL_b05_500ep
 run_scratch_ens arith  "SCRATCH_LowRes_L500_MW500_M3" equal C1_LowRes_raw_b025 M5_ResEncL_raw_b025_500ep M5_ResEncL_b05_500ep M3
-run_scratch_ens arith  "SCRATCH_LowRes_L500_MW500_250s" "0.20,0.30,0.30,0.10,0.10" C1_LowRes_raw_b025 M5_ResEncL_raw_b025_500ep M5_ResEncL_b05_500ep M5_ResEncL_raw_b025 M5_ResEncL_b05
+if (( ${RUN_EXTRA_ENS:-0} == 1 )); then
+  run_scratch_ens hybrid "M5Lraw500_M5Lmw500_M3_hyb"    equal M5_ResEncL_raw_b025_500ep M5_ResEncL_b05_500ep M3
+  run_scratch_ens arith  "M5Lraw500_M5Lmw500_M3_B1"     equal M5_ResEncL_raw_b025_500ep M5_ResEncL_b05_500ep M3 B1
+  run_scratch_ens arith  "SCRATCH_LowRes_L500_MW500_250s" "0.20,0.30,0.30,0.10,0.10" C1_LowRes_raw_b025 M5_ResEncL_raw_b025_500ep M5_ResEncL_b05_500ep M5_ResEncL_raw_b025 M5_ResEncL_b05
+fi
 
 for p in "${ENS_PIDS[@]}"; do wait "$p" || true; done
 echo "[80-OOF-ENS] All pending parallel ensembles finished!"
