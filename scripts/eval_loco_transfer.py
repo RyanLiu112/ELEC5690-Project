@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 from concurrent.futures import ProcessPoolExecutor
 import json
+import multiprocessing as mp
 from pathlib import Path
 from typing import Any, Dict, List
 
@@ -52,9 +53,9 @@ def main() -> None:
     print(f"[LOCO Transfer] Fitting strictly on {len(egypt_cal_ids)} Egypt cases x {len(grid)} configs...", flush=True)
 
     cache: Dict[str, List[Dict[str, Any]]] = {}
-    with ProcessPoolExecutor(max_workers=args.workers) as ex:
+    with ProcessPoolExecutor(max_workers=args.workers, mp_context=mp.get_context("spawn")) as ex:
         futs = [
-            ex.submit(_evaluate_one_case_all_configs, cid, args.source_prob_dir, args.gt_dir, None, grid_dicts)
+            ex.submit(_evaluate_one_case_all_configs, cid, args.source_prob_dir, args.gt_dir, grid_dicts)
             for cid in egypt_cal_ids
         ]
         for fut in futs:

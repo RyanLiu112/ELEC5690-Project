@@ -186,23 +186,22 @@ run_scratch_ens hybrid "M5Lrawb025_M5Lb05_M3_hybrid"  equal M5_ResEncL_raw_b025 
 run_scratch_ens arith  "TrackA_4m_B1_M3_M5raw_M5mw"   equal B1 M3 M5_ResEncL_raw_b025 M5_ResEncL_b05
 run_scratch_ens hybrid "TrackA_4m_B1_M3_M5raw_M5mw_hyb" equal B1 M3 M5_ResEncL_raw_b025 M5_ResEncL_b05
 
-# 500-epoch & scaled pure from-scratch ensembles (auto-activate as models finish!)
-run_scratch_ens arith  "M5Lraw500_M5Lb05_250"         equal M5_ResEncL_raw_b025_500ep M5_ResEncL_b05
-run_scratch_ens hybrid "M5Lraw500_M5Lb05_250_hyb"     equal M5_ResEncL_raw_b025_500ep M5_ResEncL_b05
-run_scratch_ens arith  "M5Lraw500_M5Lb05_250_M3"      equal M5_ResEncL_raw_b025_500ep M5_ResEncL_b05 M3
+# 500-epoch & Multi-FOV pure from-scratch ensembles (auto-activate as models finish!)
+if (( ${RUN_500EP_MIXED_250:-0} == 1 )); then
+  run_scratch_ens arith  "M5Lraw500_M5Lb05_250"         equal M5_ResEncL_raw_b025_500ep M5_ResEncL_b05
+  run_scratch_ens hybrid "M5Lraw500_M5Lb05_250_hyb"     equal M5_ResEncL_raw_b025_500ep M5_ResEncL_b05
+  run_scratch_ens arith  "M5Lraw500_M5Lb05_250_M3"      equal M5_ResEncL_raw_b025_500ep M5_ResEncL_b05 M3
+fi
 run_scratch_ens arith  "M5Lraw500_M5Lmw500"           equal M5_ResEncL_raw_b025_500ep M5_ResEncL_b05_500ep
 run_scratch_ens hybrid "M5Lraw500_M5Lmw500_hyb"       equal M5_ResEncL_raw_b025_500ep M5_ResEncL_b05_500ep
 run_scratch_ens arith  "M5Lraw500_M5Lmw500_M3"        equal M5_ResEncL_raw_b025_500ep M5_ResEncL_b05_500ep M3
 run_scratch_ens hybrid "M5Lraw500_M5Lmw500_M3_hyb"    equal M5_ResEncL_raw_b025_500ep M5_ResEncL_b05_500ep M3
 run_scratch_ens arith  "M5Lraw500_M5Lmw500_M3_B1"     equal M5_ResEncL_raw_b025_500ep M5_ResEncL_b05_500ep M3 B1
-run_scratch_ens arith  "SCRATCH_XL_L500_MW500"        equal M5_ResEncXL_raw_b025 M5_ResEncL_raw_b025_500ep M5_ResEncL_b05_500ep
-run_scratch_ens hybrid "SCRATCH_XL_L500_MW500_hyb"    equal M5_ResEncXL_raw_b025 M5_ResEncL_raw_b025_500ep M5_ResEncL_b05_500ep
-run_scratch_ens arith  "SCRATCH_XL_L500_MW500_M3"     equal M5_ResEncXL_raw_b025 M5_ResEncL_raw_b025_500ep M5_ResEncL_b05_500ep M3
 run_scratch_ens arith  "SCRATCH_LowRes_L500_MW500"    equal C1_LowRes_raw_b025 M5_ResEncL_raw_b025_500ep M5_ResEncL_b05_500ep
 run_scratch_ens hybrid "SCRATCH_LowRes_L500_MW500_hyb" equal C1_LowRes_raw_b025 M5_ResEncL_raw_b025_500ep M5_ResEncL_b05_500ep
 run_scratch_ens arith  "SCRATCH_LowRes_L500_MW500_w"  "0.25,0.375,0.375" C1_LowRes_raw_b025 M5_ResEncL_raw_b025_500ep M5_ResEncL_b05_500ep
 run_scratch_ens arith  "SCRATCH_LowRes_L500_MW500_M3" equal C1_LowRes_raw_b025 M5_ResEncL_raw_b025_500ep M5_ResEncL_b05_500ep M3
-run_scratch_ens arith  "SCRATCH_TopK_L500_MW500"      equal M5_ResEncL_raw_topk10 M5_ResEncL_raw_b025_500ep M5_ResEncL_b05_500ep
+run_scratch_ens arith  "SCRATCH_LowRes_L500_MW500_250s" "0.20,0.30,0.30,0.10,0.10" C1_LowRes_raw_b025 M5_ResEncL_raw_b025_500ep M5_ResEncL_b05_500ep M5_ResEncL_raw_b025 M5_ResEncL_b05
 
 for p in "${ENS_PIDS[@]}"; do wait "$p" || true; done
 echo "[80-OOF-ENS] All pending parallel ensembles finished!"
@@ -214,15 +213,17 @@ for loco_spec in \
   "LOCO_B1:$RES/Dataset502_TriALS_Venous_MW/nnUNetTrainer_TriALS_250ep__nnUNetPlans__3d_fullres/fold_0/validation:$RES/Dataset512_TriALS_Venous_MW_LOCO/nnUNetTrainer_TriALS_250ep__nnUNetPlans__3d_fullres/fold_0/validation" \
   "LOCO_M3:$RES/Dataset502_TriALS_Venous_MW/nnUNetTrainer_TriALS_InstVolBlob_250ep__nnUNetResEncUNetMPlans__3d_fullres/fold_0/validation:$RES/Dataset512_TriALS_Venous_MW_LOCO/nnUNetTrainer_TriALS_InstVolBlob_250ep__nnUNetResEncUNetMPlans__3d_fullres/fold_0/validation" \
   "LOCO_M5L_raw:$RES/Dataset501_TriALS_Venous/nnUNetTrainer_TriALS_InstVolRaw_250ep__nnUNetResEncUNetLPlans__3d_fullres/fold_0/validation:$RES/Dataset511_TriALS_Venous_LOCO/nnUNetTrainer_TriALS_InstVolRaw_250ep__nnUNetResEncUNetLPlans__3d_fullres/fold_0/validation" \
-  "LOCO_M5L_mw:$RES/Dataset502_TriALS_Venous_MW/nnUNetTrainer_TriALS_InstVolBlob_250ep__nnUNetResEncUNetLPlans__3d_fullres/fold_0/validation:$RES/Dataset512_TriALS_Venous_MW_LOCO/nnUNetTrainer_TriALS_InstVolBlob_250ep__nnUNetResEncUNetLPlans__3d_fullres/fold_0/validation"; do
+  "LOCO_M5L_mw:$RES/Dataset502_TriALS_Venous_MW/nnUNetTrainer_TriALS_InstVolBlob_250ep__nnUNetResEncUNetLPlans__3d_fullres/fold_0/validation:$RES/Dataset512_TriALS_Venous_MW_LOCO/nnUNetTrainer_TriALS_InstVolBlob_250ep__nnUNetResEncUNetLPlans__3d_fullres/fold_0/validation" \
+  "LOCO_ENS_M5Lraw_M5Lmw_arith:$TRIALS_WORK_DIR/eval_loco/LOCO_ENS_M5Lraw_M5Lmw_arith/src_f0/probs_fused:$TRIALS_WORK_DIR/eval_loco/LOCO_ENS_M5Lraw_M5Lmw_arith/official_raw/probs_fused" \
+  "LOCO_ENS_M5Lraw_M5Lmw_hybrid:$TRIALS_WORK_DIR/eval_loco/LOCO_ENS_M5Lraw_M5Lmw_hybrid/src_f0/probs_fused:$TRIALS_WORK_DIR/eval_loco/LOCO_ENS_M5Lraw_M5Lmw_hybrid/official_raw/probs_fused"; do
   IFS=':' read -r ltag lsrc lloco <<< "$loco_spec"
-  if [[ -f "$lloco/summary.json" ]]; then
+  if [[ -f "$lloco/summary.json" || $(ls -1 "$lloco"/TriALS-*.npz 2>/dev/null | wc -l || true) -ge 20 ]]; then
     lob="$TRIALS_WORK_DIR/eval_loco/$ltag"
-    if [[ ! -f "$lob/official_raw/metrics.csv" ]]; then
+    if [[ ! -f "$lob/official_raw/metrics.csv" && ! -f "$lob/official_raw/official_argmax/metrics.csv" ]]; then
       "$EVAL_PY" -m trials_g02.eval.official_eval --splits-json "$SPLITS_LOCO" --fold 0 \
         --pred-dir "$lloco" --gt-dir "$GT501" --metrics-dir "$lob/official_raw" || true
     fi
-    if [[ -f "$lsrc/summary.json" ]]; then
+    if [[ -f "$lsrc/summary.json" || $(ls -1 "$lsrc"/TriALS-*.npz 2>/dev/null | wc -l || true) -ge 16 ]]; then
       for preset in v2 v3; do
         tdir="$lob/zeroshot_hyst_${preset}"
         if [[ ! -f "$tdir/metrics.csv" ]]; then
@@ -240,6 +241,37 @@ for loco_spec in \
     done
   fi
 done
+
+"$EVAL_PY" - <<'PY'
+import os
+from pathlib import Path
+from trials_g02.eval.official_eval import compute_course_ranks, parse_official_metrics_csv
+
+work = Path(os.environ["TRIALS_WORK_DIR"]) / "eval_loco"
+cands = {}
+for tag in ("LOCO_B1", "LOCO_M3", "LOCO_M5L_raw", "LOCO_M5L_mw", "LOCO_ENS_M5Lraw_M5Lmw_arith", "LOCO_ENS_M5Lraw_M5Lmw_hybrid"):
+    for lbl, rel in [("raw", "official_raw/metrics.csv"), ("raw", "official_raw/official_argmax/metrics.csv"), ("zs_v2", "zeroshot_hyst_v2/metrics.csv"), ("zs_v3", "zeroshot_hyst_v3/metrics.csv")]:
+        p = work / tag / rel
+        if p.exists() and f"{tag}/{lbl}" not in cands:
+            cands[f"{tag}/{lbl}"] = parse_official_metrics_csv(p)
+
+if cands:
+    ranked = compute_course_ranks(cands)
+    cols = [
+        ("lesion_dice_per_case", "Dice/c"),
+        ("lesion_dice", "LesDice"),
+        ("lesion_precision", "Prec>.5"),
+        ("lesion_precision_greater_zero", "Prec>0"),
+        ("lesion_recall", "Rec>.5"),
+        ("lesion_recall_greater_zero", "Rec>0"),
+    ]
+    print("\n>>> [PURE FROM-SCRATCH CROSS-CENTER LOCO OOD LEADERBOARD (EGYPT 60 -> CHINA 20)]:")
+    print("| # | Run | " + " | ".join(h for _, h in cols) + " | Mean6 | MeanRank |")
+    print("| ---: | :--- | " + " | ".join("---:" for _ in cols) + " | ---: | ---: |")
+    for i, (k, v) in enumerate(ranked.items(), 1):
+        m6 = sum(v[c] for c, _ in cols) / 6.0
+        print(f"| {i} | `{k}` | " + " | ".join(f"{v[c]:.4f}" for c, _ in cols) + f" | {m6:.4f} | {v['mean_rank']:.3f} |")
+PY
 
 # ------------------------------------------------------------------
 # 4. Pure From-Scratch Summary & Paired Stats Publisher
@@ -383,17 +415,16 @@ publish_scratch_tables "PRE_RERANKER"
 # ------------------------------------------------------------------
 if (( RUN_RERANKER == 1 )); then
   RERANK_TARGETS=(
-    ENS_OOF_M5Lraw500_M5Lmw500_M3
+    ENS_OOF_SCRATCH_LowRes_L500_MW500_w
+    ENS_OOF_SCRATCH_LowRes_L500_MW500
     ENS_OOF_M5Lraw500_M5Lmw500
-    ENS_OOF_SCRATCH_XL_L500_MW500_M3
+    ENS_OOF_M5Lraw500_M5Lmw500_M3
+    ENS_OOF_SCRATCH_LowRes_L500_MW500_M3
     ENS_OOF_TrackA_4m_B1_M3_M5raw_M5mw
     ENS_OOF_M5Lrawb025_M5Lb05_M3
     ENS_OOF_M5Lrawb025_M5Lb05
-    ENS_OOF_M5Lrawb025_M3
     M5_ResEncL_raw_b025_500ep
     M5_ResEncL_b05_500ep
-    M5_ResEncL_b05
-    M5_ResEncL_raw_b025
   )
   MAX_PAR_RERANK="${MAX_PAR_RERANK:-4}"
   RR_PIDS=()
