@@ -61,6 +61,14 @@ if d: print(d['dataset_name'], d['plans'], d['config'], d['trainer'])
   )
   [[ -n "${ds_name:-}" ]] || continue
   mdir="$RES/$ds_name/${trainer}__${plans}__${cfg}"
+  if [[ "$tag" == "C1_LowRes_raw_b025" && ! -d "$mdir/fold_0/validation" ]]; then
+    for alt_p in nnUNetResEncUNetLPlans nnUNetResEncUNetMPlans nnUNetPlans; do
+      if [[ -d "$RES/$ds_name/${trainer}__${alt_p}__${cfg}/fold_0/validation" ]]; then
+        mdir="$RES/$ds_name/${trainer}__${alt_p}__${cfg}"
+        break
+      fi
+    done
+  fi
   ok=1
   for fold in 0 1 2 3 4; do
     vdir="$mdir/fold_${fold}/validation"
@@ -191,6 +199,9 @@ run_scratch_ens arith  "SCRATCH_XL_L500_MW500"        equal M5_ResEncXL_raw_b025
 run_scratch_ens hybrid "SCRATCH_XL_L500_MW500_hyb"    equal M5_ResEncXL_raw_b025 M5_ResEncL_raw_b025_500ep M5_ResEncL_b05_500ep
 run_scratch_ens arith  "SCRATCH_XL_L500_MW500_M3"     equal M5_ResEncXL_raw_b025 M5_ResEncL_raw_b025_500ep M5_ResEncL_b05_500ep M3
 run_scratch_ens arith  "SCRATCH_LowRes_L500_MW500"    equal C1_LowRes_raw_b025 M5_ResEncL_raw_b025_500ep M5_ResEncL_b05_500ep
+run_scratch_ens hybrid "SCRATCH_LowRes_L500_MW500_hyb" equal C1_LowRes_raw_b025 M5_ResEncL_raw_b025_500ep M5_ResEncL_b05_500ep
+run_scratch_ens arith  "SCRATCH_LowRes_L500_MW500_w"  "0.25,0.375,0.375" C1_LowRes_raw_b025 M5_ResEncL_raw_b025_500ep M5_ResEncL_b05_500ep
+run_scratch_ens arith  "SCRATCH_LowRes_L500_MW500_M3" equal C1_LowRes_raw_b025 M5_ResEncL_raw_b025_500ep M5_ResEncL_b05_500ep M3
 run_scratch_ens arith  "SCRATCH_TopK_L500_MW500"      equal M5_ResEncL_raw_topk10 M5_ResEncL_raw_b025_500ep M5_ResEncL_b05_500ep
 
 for p in "${ENS_PIDS[@]}"; do wait "$p" || true; done
