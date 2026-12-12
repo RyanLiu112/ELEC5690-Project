@@ -1,25 +1,39 @@
-# Recommended training stack: Ubuntu 22.04 + Python 3.11 + PyTorch 2.8.0 + CUDA 12.9 (or 12.8)
-# Install PyTorch CUDA wheel FIRST (note: nnunetv2 2.8.1 forbids torch 2.9.*):
-#   pip install torch==2.8.0 torchvision==0.23.0 torchaudio==2.8.0 --index-url https://download.pytorch.org/whl/cu129
+# ELEC5690 Group02 — Pure From-Scratch TriALS Task 1 Requirements (Training, Eval & Packaging)
+# For lean offline Docker submission inference, see `docker/requirements.txt` (used by `Dockerfile`).
+#
+# Install CUDA-enabled PyTorch FIRST matching your NVIDIA driver
+# (note: nnunetv2==2.8.1 forbids torch 2.9.*):
+#   - Driver >= 525 (RTX 3090/4090/A100/L40/H100):
+#       pip install torch==2.5.1 torchvision==0.20.1 --index-url https://download.pytorch.org/whl/cu121
+#   - Driver >= 550:
+#       pip install torch==2.6.0 torchvision==0.21.0 --index-url https://download.pytorch.org/whl/cu124
+#   - Driver >= 570 (RTX 5090 / RTX PRO 6000 Blackwell):
+#       pip install torch==2.8.0 torchvision==0.23.0 --index-url https://download.pytorch.org/whl/cu128
 
-# Core scientific & NIfTI I/O (scipy<1.15 required by unmodified official evaluate.py)
+# Core scientific & NIfTI I/O (scipy<1.15 required by unmodified official TriALS evaluate.py)
 numpy>=1.26,<2.0
 scipy==1.14.1
 nibabel>=5.0
 SimpleITK>=2.2.1
+pandas>=2.0,<3.0
 scikit-learn>=1.3
 matplotlib>=3.7
 tqdm>=4.65
 
-# Official TriALS evaluation dependency
+# Official TriALS evaluation dependency (`vendor/trials_eval/evaluate.py`)
 medpy>=0.5.2
 
-# 3D segmentation training framework (latest PyPI release; aligned with Docker inference)
+# 3D segmentation framework (pure from-scratch training & inference; aligned with Docker image)
 nnunetv2==2.8.1
+acvl-utils>=0.2.6,<0.3
+dynamic-network-architectures>=0.4.4,<0.5
+batchgenerators>=0.25.1
+batchgeneratorsv2>=0.3.2
+scikit-image>=0.21
+blosc2>=3.3.2
 
-# Testing
+# Optional helper for pulling Group02's own from-scratch checkpoints from HuggingFace Hub
+huggingface_hub>=0.23.0
+
+# Unit testing
 pytest>=7.4
-
-# Optional Track B (only install if TA permits open-source liver ROI / foundation pretraining):
-# TotalSegmentator>=2.10.0
-# huggingface_hub>=0.23.0

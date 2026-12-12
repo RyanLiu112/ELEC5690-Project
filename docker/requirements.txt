@@ -1,10 +1,14 @@
-# Minimal deterministic inference dependencies for finalproj-group02
-# (Ubuntu 22.04 + Python 3.11 + PyTorch CUDA already provided by base image)
+# Minimal deterministic inference dependencies for `finalproj-group02`
+# Base image (`pytorch/pytorch:2.5.1-cuda12.1-cudnn9-runtime` or newer) already provides
+# Ubuntu 22.04 + Python 3.11 + CUDA-enabled PyTorch (protected via pip constraint in Dockerfile).
+# 100% pure from-scratch inference stack — zero pretrained or external-data packages.
+
 numpy>=1.26,<2.0
 scipy==1.14.1
 nibabel>=5.0
 SimpleITK>=2.2.1
 tqdm>=4.65
+pandas>=2.0,<3.0
 nnunetv2==2.8.1
 acvl-utils>=0.2.6,<0.3
 dynamic-network-architectures>=0.4.4,<0.5

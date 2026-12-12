@@ -1,0 +1,42 @@
+# Keep Docker build context lean while ALWAYS preserving:
+#   - docker/requirements.txt
+#   - docker/src/ (including docker/src/nnUNet_results/)
+#   - src/trials_g02/
+
+.git
+.gitignore
+.DS_Store
+**/.DS_Store
+.vscode
+.idea
+.venv
+venv
+.pytest_cache
+**/__pycache__
+**/*.py[cod]
+*.egg-info
+
+# Downloaded checkpoint archives & exported Docker tarballs (never copy into image!)
+weights_hf
+**/*.tar
+**/*.tar.gz
+**/*.zip
+
+# Non-inference repository directories & docs
+artifacts
+configs
+docs
+presentation
+report
+scripts
+tests
+vendor
+work
+data
+runs
+outputs
+docker/sample_test_data
+docker/Dockerfile.merlin
+docker/DOCKER_BUILD_GUIDE.md
+docker/build_for_submission.sh
+README.md

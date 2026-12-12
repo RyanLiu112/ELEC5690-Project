@@ -150,6 +150,47 @@ class TestDockerModelInterface(unittest.TestCase):
         self.assertEqual(int(mask[6:12, 6:12, 6:12].sum()), 216)
         self.assertEqual(int(mask[0:2, 0:2, 0:2].sum()), 0)
 
+    def test_docker_build_files_sync_and_compliance(self) -> None:
+        """Verify root/docker Dockerfile sync, .dockerignore safety, clean requirements & verify_bundle."""
+        repo_root = DOCKER_SRC.parents[1]
+        root_df = (repo_root / "Dockerfile").read_text(encoding="utf-8")
+        sub_df = (repo_root / "docker" / "Dockerfile").read_text(encoding="utf-8")
+        self.assertEqual(root_df, sub_df, "Root Dockerfile and docker/Dockerfile must stay identical.")
+        self.assertIn("ENTRYPOINT [ \"/bin/bash\", \"/user/run.sh\" ]", root_df)
+        self.assertIn("verify_bundle.py", root_df)
+        self.assertIn("torch_constraint.txt", root_df)
+
+        dockerignore = (repo_root / ".dockerignore").read_text(encoding="utf-8")
+        ignore_lines = {ln.strip() for ln in dockerignore.splitlines() if ln.strip() and not ln.strip().startswith("#")}
+        self.assertIn("weights_hf", ignore_lines)
+        self.assertNotIn("docker/src", ignore_lines)
+        self.assertNotIn("docker/src/nnUNet_results", ignore_lines)
+        self.assertNotIn("src/trials_g02", ignore_lines)
+        self.assertNotIn("docker/requirements.txt", ignore_lines)
+
+        # Ensure zero banned pretrained references or leaked HF tokens in build/dependency files
+        for rel in (
+            "Dockerfile",
+            "docker/Dockerfile",
+            "requirements.txt",
+            "docker/requirements.txt",
+            "pyproject.toml",
+            "docker/build_for_submission.sh",
+            "docker/DOCKER_BUILD_GUIDE.md",
+            "README.md",
+        ):
+            txt = (repo_root / rel).read_text(encoding="utf-8")
+            low = txt.lower()
+            self.assertNotIn("totalsegmentator", low, f"Banned pretrained ref in {rel}")
+            self.assertNotIn("nnfoundation", low, f"Banned pretrained ref in {rel}")
+            self.assertNotRegex(txt, r"hf_[A-Za-z0-9]{15,}", f"Potential HF token leak in {rel}")
+
+        # Verify verify_bundle.py passes dry-run compliance & synthetic contract check
+        import verify_bundle  # noqa: E402
+
+        rc = verify_bundle.main(["--config", str(DOCKER_SRC / "inference_config.json"), "--skip-weights", "--skip-env-checks"])
+        self.assertEqual(rc, 0)
+
 
 if __name__ == "__main__":
     unittest.main()

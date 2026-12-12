@@ -33,6 +33,7 @@ dist/
 *.tar.gz
 
 # Docker bundled checkpoints (keep code in git, keep weights out of git)
+/weights_hf/
 docker/src/model_weights/
 docker/src/nnUNet_results/
 docker/sample_test_data/
