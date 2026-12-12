@@ -1,11 +1,10 @@
 % CVPR 2027 Official Author-Kit Template — ELEC5690-26fall Final Project (Group02)
-% Compile: latexmk -pdf main.tex  (or upload report/ to Overleaf, compiler: pdfLaTeX)
-% Main paper target: <= 8 pages excluding references and appendix (per ELEC5690 Sec. E.1).
+% Compile: pdflatex main.tex && bibtex main && pdflatex main.tex && pdflatex main.tex
+% Main paper strictly <= 8 pages excluding references and appendix (per ELEC5690 Sec. E.1).
 
 \documentclass[10pt,twocolumn,letterpaper]{article}
 
 %%%%%%%%% PAPER TYPE
-% Use [pagenumbers] for non-anonymous course submission with page numbers:
 \usepackage[pagenumbers]{cvpr}
 
 % Import additional packages before hyperref
@@ -22,7 +21,7 @@
 
 %%%%%%%%% AUTHORS (Group02 — ELEC5690-26fall, HKUST)
 \author{
-Runze Liu\thanks{Equal contribution. HKUST ELEC5690-26fall Final Project, Group02. Code: \url{https://github.com/RyanLiu112/ELEC5690-Project}.} \qquad Yuxiao Ye\footnotemark[1]\\
+Runze Liu\thanks{HKUST ELEC5690-26fall Final Project, Group02. Individual contributions are detailed in \cref{sec:conclusion}. Code: \url{https://github.com/RyanLiu112/ELEC5690-Project}.} \qquad Yuxiao Ye\\
 Department of Electronic and Computer Engineering\\
 The Hong Kong University of Science and Technology (HKUST)\\
 Clear Water Bay, Hong Kong SAR

@@ -1,20 +1,45 @@
 {
   "nnunet_model_dir": "/user/nnUNet_results",
-  "dataset_name": "Dataset502_TriALS_Venous_MW",
-  "trainer_plans_cfg": "nnUNetTrainer_TriALS_InstVolBlob_500ep__nnUNetResEncUNetMPlans__3d_fullres",
   "checkpoint_name": "checkpoint_final.pth",
   "folds_gpu": [0, 1, 2, 3, 4],
   "folds_cpu": [0],
-  "input_mode": "multiwindow",
   "tile_step_size_gpu": 0.5,
   "tile_step_size_cpu": 0.6,
+  "fusion": "arith",
+  "low_vram": true,
   "use_hysteresis": true,
+  "models": [
+    {
+      "dataset_name": "Dataset502_TriALS_Venous_MW",
+      "trainer_plans_cfg": "nnUNetTrainer_TriALS_InstVolBlob_500ep__nnUNetResEncUNetLPlans__3d_fullres",
+      "input_mode": "multiwindow",
+      "weight": 1.0
+    },
+    {
+      "dataset_name": "Dataset501_TriALS_Venous",
+      "trainer_plans_cfg": "nnUNetTrainer_TriALS_InstVolRaw_500ep__nnUNetResEncUNetLPlans__3d_fullres",
+      "input_mode": "raw",
+      "weight": 1.0
+    },
+    {
+      "dataset_name": "Dataset502_TriALS_Venous_MW",
+      "trainer_plans_cfg": "nnUNetTrainer_TriALS_InstVolBlob_250ep__nnUNetResEncUNetMPlans__3d_fullres",
+      "input_mode": "multiwindow",
+      "weight": 1.0
+    }
+  ],
   "hysteresis": {
-    "tau_seed": 0.65,
-    "tau_grow": 0.40,
-    "min_z_span": 2,
-    "min_volume_mm3": 12.0,
+    "tau_seed": 0.6,
+    "tau_grow": 0.15,
+    "min_z_span": 1,
+    "min_volume_mm3": 80.0,
     "fill_holes": true,
-    "high_conf_rescue": 0.85
+    "high_conf_rescue": 1.01,
+    "rescue_min_vol_mm3": 0.0,
+    "rescue_min_z_span": 1,
+    "min_seed_voxels": 1,
+    "min_mean_prob": 0.0,
+    "close_iters": 1,
+    "min_rel_vol_ratio": 0.003
   }
 }

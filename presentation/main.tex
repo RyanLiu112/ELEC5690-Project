@@ -1,0 +1,442 @@
+% HKUST ELEC5690 Final Project — Group 02 Oral Presentation (16:9 Metropolis Beamer)
+% Compile twice with XeLaTeX: xelatex main.tex && xelatex main.tex
+\documentclass[10pt,aspectratio=169]{beamer}
+\usetheme[progressbar=frametitle,numbering=fraction,block=fill,sectionpage=none]{metropolis}
+\usepackage{fontspec}
+\setsansfont{FiraSans-Regular.otf}[
+  BoldFont=FiraSans-Bold.otf,
+  ItalicFont=FiraSans-Italic.otf,
+  BoldItalicFont=FiraSans-BoldItalic.otf,
+  Scale=0.92]
+\usepackage{booktabs,tabularx,array,colortbl,graphicx,amsmath,amssymb}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning}
+
+% Exact HKUST Metropolis Color Palette
+\definecolor{HKUST}{HTML}{003366}
+\definecolor{Accent}{HTML}{003366}
+\definecolor{Gold}{HTML}{C49A3A}
+\definecolor{GoldText}{HTML}{996600}
+\definecolor{PaleGold}{HTML}{FBF5E7}
+\definecolor{Risk}{HTML}{B84C5B}
+\definecolor{PaleRed}{HTML}{FAEFF1}
+\definecolor{PaleBlue}{HTML}{F0F4F8}
+\definecolor{MintBg}{HTML}{EAF6F1}
+\definecolor{MintText}{HTML}{065F46}
+\definecolor{Ink}{HTML}{26384A}
+\definecolor{Muted}{HTML}{687A8C}
+\definecolor{Page}{HTML}{FFFFFF}
+
+\setbeamercolor{normal text}{fg=Ink,bg=Page}
+\setbeamercolor{frametitle}{fg=white,bg=HKUST}
+\setbeamercolor{progress bar}{fg=Gold,bg=PaleGold}
+\setbeamercolor{title separator}{fg=Gold}
+\setbeamercolor{alerted text}{fg=Accent}
+\setbeamercolor{structure}{fg=GoldText}
+\setbeamercolor{block title}{fg=white,bg=HKUST}
+\setbeamercolor{block body}{fg=Ink,bg=PaleBlue}
+\setbeamercolor{block title alerted}{fg=white,bg=Risk}
+\setbeamercolor{block body alerted}{fg=Ink,bg=PaleRed}
+\setbeamercolor{page number in head/foot}{fg=Muted}
+\setbeamercolor{frametitle continuation}{fg=white}
+
+\makeatletter
+\setlength{\metropolis@progressinheadfoot@linewidth}{0.9pt}
+\makeatother
+\arrayrulecolor{Gold}
+\setbeamersize{text margin left=7.5mm,text margin right=7.5mm}
+\setbeamerfont{frametitle}{size=\normalsize,series=\bfseries}
+\setbeamerfont{block title}{size=\footnotesize,series=\bfseries}
+\setbeamerfont{block body}{size=\scriptsize}
+\setbeamerfont{block body alerted}{size=\scriptsize}
+\setbeamerfont{footnote}{size=\scriptsize}
+\setbeamertemplate{navigation symbols}{}
+\setbeameroption{hide notes}
+\setlength{\parskip}{2pt}
+
+\newcommand{\key}[1]{\textcolor{Accent}{\textbf{#1}}}
+\newcommand{\gold}[1]{\textcolor{GoldText}{\textbf{#1}}}
+\newcommand{\good}[1]{\textcolor{MintText}{\textbf{#1}}}
+\newcommand{\warn}[1]{\textcolor{Risk}{\textbf{#1}}}
+\newcommand{\tightlist}{\setlength{\itemsep}{2pt}\setlength{\parskip}{0pt}}
+\newcommand{\speakerbadge}[1]{\hfill{\scriptsize\normalfont\textcolor{PaleGold}{\textbf{[ #1 ]}}}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+
+\hypersetup{
+  pdftitle={Metric-Aligned Multi-Scale Dual-Representation 3D Segmentation for TriALS Task 1},
+  pdfauthor={Runze Liu, Yuxiao Ye},
+  pdfsubject={HKUST ELEC 5690 Final Project — Group 02},
+  colorlinks=true,
+  urlcolor=Accent
+}
+
+\begin{document}
+
+% ============================================================================
+% SLIDE 1 — COVER (Yuxiao Ye, 0:00–0:20)
+% ============================================================================
+\begin{frame}[plain,t]
+  \vspace{4.5mm}
+  \begin{columns}[T,onlytextwidth]
+    \column{0.71\textwidth}
+    {\fontsize{16}{19.5}\selectfont\color{HKUST}\bfseries
+    Metric-Aligned Multi-Scale Dual-Representation\\
+    3D Segmentation for Multi-Center Liver Lesions\par}
+    \vspace{2mm}
+    {\small\color{GoldText}\bfseries TriALS Task 1: Portal-Venous CT \quad|\quad 100\% Pure From-Scratch\par}
+    \column{0.25\textwidth}
+    \vspace{0pt}\raggedleft
+    \includegraphics[width=\linewidth]{assets/hkust-style1.png}
+  \end{columns}
+  \vspace{2.5mm}
+  {\color{Gold}\rule{\linewidth}{0.85pt}}\par
+  \vspace{3mm}
+  \begin{columns}[T,onlytextwidth]
+    \column{0.55\textwidth}
+    {\small\textbf{HKUST ELEC 5690 Final Project — Group 02}\par}
+    \vspace{1.5mm}
+    {\footnotesize Presenters: \key{Runze Liu} (Part 2, $\sim$75\%) \ \& \ \key{Yuxiao Ye} (Part 1, $\sim$25\%)\par}
+    {\scriptsize Department of Electronic and Computer Engineering, HKUST\par}
+    {\scriptsize Oral Slot: Tue, Dec 15, 2026 \quad|\quad 08:57--09:04 HKT (7 min)\par}
+    \vspace{2mm}
+    {\scriptsize\color{Muted}Repository (197 verified runs, 21 unit tests):\\
+    \texttt{https://github.com/RyanLiu112/ELEC5690-Project}\par}
+    \column{0.43\textwidth}
+    \begin{block}{Headline 80-Case 5-Fold OOF Gains}
+      \begin{itemize}\tightlist
+        \item \key{Dice/case:} 0.5174 $\to$ \good{0.6408} ($p = 2.8\times 10^{-5}$)
+        \item \key{Mean6:} 0.4919 $\to$ \good{0.6546} (+16.3\%)
+        \item \key{Multi-FOV Prec$_{.5}$:} \good{0.6640} (3.31$\times$) \& \good{6/6} empty
+        \item \key{LOCO OOD Prec$_{.5}$:} \good{25.7$\times$} zero-shot leap
+      \end{itemize}
+    \end{block}
+  \end{columns}
+  \vfill
+  {\scriptsize\color{Muted}Strictly zero external datasets, zero publicly pretrained medical weights, and unmodified official \texttt{evaluate.py}.}
+\end{frame}
+
+% ============================================================================
+% SLIDE 2 — CLINICAL MOTIVATION & PROTOCOL (Yuxiao Ye, 0:20–0:50)
+% ============================================================================
+\begin{frame}{Clinical Motivation \& Strict Fair-Ranking Protocol \speakerbadge{Part 1: Yuxiao Ye}}
+\begin{columns}[T,onlytextwidth]
+  \column{0.48\textwidth}
+  \begin{block}{Why Multi-Center Venous CT Matters}
+  \begin{itemize}\tightlist
+    \item Portal venous-phase CT is the clinical workhorse for oncology staging and surgical resection planning.
+    \item Single-hospital 3D U-Nets degrade sharply across unseen scanners, protocols, and patient cohorts.
+    \item \key{TriALS Task 1} evaluates offline Docker containers on unseen in-distribution and out-of-distribution centers.
+  \end{itemize}
+  \end{block}
+  \vspace{1.5mm}
+  \begin{alertblock}{Strict Fair-Ranking Compliance}
+  \begin{itemize}\tightlist
+    \item \warn{Portal-venous CT only} (80 public training scans).
+    \item \warn{Zero external datasets} and \warn{zero pretrained weights}.
+    \item Unmodified official \texttt{vendor/trials\_eval/evaluate.py}.
+  \end{itemize}
+  \end{alertblock}
+  \column{0.49\textwidth}
+  \begin{block}{Official 6-Metric Evaluation Structure}
+  \renewcommand{\arraystretch}{1.15}
+  {\scriptsize
+  \begin{tabularx}{0.98\linewidth}{@{}lY@{}}
+  \toprule
+  \key{Metric} & \key{Role in Equal-Weight Mean Rank} \\
+  \midrule
+  \texttt{Dice/case} & Case-level overlap (empty--empty $= 1.0$) \\
+  \texttt{LesionDice} & Mean Dice over detected lesions (IoU $> 0.5$) \\
+  \texttt{Prec$_{.5}$/Rec$_{.5}$} & Micro 6-conn.\ detection at IoU $> 0.5$ \\
+  \texttt{Prec$_{0}$/Rec$_{0}$} & Micro 6-conn.\ detection at IoU $> 0$ \\
+  \bottomrule
+  \end{tabularx}}
+  \vspace{2mm}
+  \begin{itemize}\tightlist
+    \item \key{66.7\% detection weight:} 4 of 6 metrics count unmerged 3D 6-connected components.
+    \item A stray 2-voxel extra-hepatic speck hurts precision as much as a missed liter-scale hepatic mass!
+  \end{itemize}
+  \end{block}
+\end{columns}
+\end{frame}
+
+% ============================================================================
+% SLIDE 3 — DATASET AUDIT (Yuxiao Ye, 0:50–1:25)
+% ============================================================================
+\begin{frame}{Read-Only Audit of All 80 Public TriALS Scans \speakerbadge{Part 1: Yuxiao Ye}}
+\centering
+\includegraphics[width=0.83\textwidth]{assets/fig2_dataset_audit.pdf}
+\vspace{1.5mm}
+\begin{columns}[T,onlytextwidth]
+  \column{0.24\textwidth}
+  \begin{block}{22$\times$ Volume Shift}
+    183 lesions span $0.35\,\text{mm}^3$ to $2.92\,\text{L}$; 7 China dust frags $<2\,\text{mm}^3$.
+  \end{block}
+  \column{0.24\textwidth}
+  \begin{block}{2.3$\times$ Axial FOV}
+    Egypt median \key{623} slices (chest--pelvis) vs.\ China \key{271} slices.
+  \end{block}
+  \column{0.24\textwidth}
+  \begin{block}{Empty-Scan Cliff}
+    \warn{6 Egypt scans} have zero venous lesions: 1 stray voxel drops Dice $1.0 \to 0.0$.
+  \end{block}
+  \column{0.24\textwidth}
+  \begin{block}{HU Extremes}
+    Vendor padding down to $-3024$\,HU and metal spikes up to $+13117$\,HU.
+  \end{block}
+\end{columns}
+\end{frame}
+
+% ============================================================================
+% SLIDE 4 — BASELINE FAILURES & DOCKER BUG AUDIT (Yuxiao Ye, 1:25–2:00)
+% ============================================================================
+\begin{frame}{Baseline Failure Diagnosis \& Docker Template Bug Fix \speakerbadge{Part 1: Yuxiao Ye}}
+\begin{columns}[T,onlytextwidth]
+  \column{0.52\textwidth}
+  \begin{block}{Why Vanilla 3D nnU-Net Scores Poorly}
+  \renewcommand{\arraystretch}{1.15}
+  {\scriptsize
+  \begin{tabularx}{0.98\linewidth}{@{}lccccc@{}}
+  \toprule
+  \key{Baseline (Raw)} & \key{Scope} & \key{Dice/c} & \key{P$_{.5}$} & \key{R$_{.5}$} & \key{Mean6} \\
+  \midrule
+  \texttt{B0} PlainConv & Fold 0 & 0.3965 & \warn{0.1529} & 0.4333 & 0.4496 \\
+  \texttt{B1} ResEnc-M & Fold 0 & 0.4618 & \warn{0.1705} & 0.5000 & 0.4775 \\
+  \texttt{B1} ResEnc-M & 80 OOF & 0.5174 & \warn{0.2005} & 0.4754 & 0.4919 \\
+  \bottomrule
+  \end{tabularx}}
+  \vspace{2mm}
+  \begin{itemize}\tightlist
+    \item \texttt{B0} emits \warn{85 components for 30 lesions} and misses all 5 lesions $<100\,\text{mm}^3$ on Fold 0.
+    \item \texttt{B1} solves only \warn{1 of 6} empty venous scans across all 80 patients.
+    \item Small $128^3$ patches view $<1.3\%$ of a 623-slice CT, triggering extra-hepatic false positives.
+  \end{itemize}
+  \end{block}
+  \column{0.45\textwidth}
+  \begin{alertblock}{Critical Bug Found in Starter Docker}
+  \begin{itemize}\tightlist
+    \item Official template \texttt{Model.py} hardcoded \texttt{ret == 2} (inherited from 2-class LiTS liver+tumor models).
+    \item TriALS Task~1 labels are strictly binary \key{\{0, 1\}} $\implies$ retaining \texttt{ret == 2} outputs \warn{all-zero masks}!
+    \item Fixed to strict \key{\{0, 1\} uint8} output + automated preflight \& unit-test verification.
+  \end{itemize}
+  \end{alertblock}
+  \vspace{1.5mm}
+  {\scriptsize\color{HKUST}\textbf{Handoff (Part 2 — Runze Liu):} How we redesigned inputs, losses, backbones, and post-processing purely from scratch.}
+\end{columns}
+\end{frame}
+
+% ============================================================================
+% SLIDE 5 — FRAMEWORK OVERVIEW (Runze Liu, 2:00–2:35)
+% ============================================================================
+\begin{frame}{End-to-End Pure From-Scratch Framework \speakerbadge{Part 2: Runze Liu}}
+\centering
+\includegraphics[width=0.94\textwidth]{assets/fig1_pipeline.pdf}
+\vspace{2mm}
+\begin{columns}[T,onlytextwidth]
+  \column{0.32\textwidth}
+  \begin{block}{1. Dual CT Streams}
+    Pair adaptive Raw HU (\texttt{501}) with 3-ch Multi-Window + Physics OOD Aug (\texttt{502}).
+  \end{block}
+  \column{0.32\textwidth}
+  \begin{block}{2. Instance + Multi-Scale}
+    Dust-filtered sampling + Convex Blob Loss across \texttt{ResEnc-L/M} \& Global-FOV \texttt{LowRes}.
+  \end{block}
+  \column{0.32\textwidth}
+  \begin{block}{3. Metric-Aligned Decoding}
+    Consensus fusion + exact memoized Nested-CV 3D Hysteresis~v3 ($\sim$800$\times$ speedup).
+  \end{block}
+\end{columns}
+\end{frame}
+
+% ============================================================================
+% SLIDE 6 — INPUTS, INSTANCE SAMPLING & CONVEX BLOB LOSS (Runze Liu, 2:35–3:15)
+% ============================================================================
+\begin{frame}{Dual Representations, Instance Sampling \& Convex Blob Loss \speakerbadge{Part 2: Runze Liu}}
+\begin{columns}[T,onlytextwidth]
+  \column{0.47\textwidth}
+  \begin{block}{Dual CT Input Streams}
+  \begin{itemize}\tightlist
+    \item \key{Raw HU (\texttt{Dataset501}):} nnU-Net foreground $z$-scoring; preserves linear HU calibration under scanner shifts.
+    \item \key{Multi-Window (\texttt{Dataset502}, noNorm):} Three radiologist windows scaled linearly to $[0,1]$:
+      {\scriptsize\begin{itemize}\tightlist
+        \item $[-20, 180]$\,HU (narrow liver contrast)
+        \item $[-160, 240]$\,HU (soft tissue)
+        \item $[-300, 500]$\,HU (broad portal vascular)
+      \end{itemize}}
+    \item \key{CT Physics OOD Aug:} Bolus gain/offset, quantum noise, and anisotropic axial blur.
+  \end{itemize}
+  \end{block}
+  \column{0.50\textwidth}
+  \begin{block}{Dust-Filtered Sampling \& ROI Convex Blob Loss}
+  \begin{itemize}\tightlist
+    \item \key{Instance Sampler:} Drops 7 dust frags ($<10\,\text{mm}^3$), samples lesion $i$ by $w_i = \mathrm{clip}(\sqrt{V_{\text{med}}/V_i}, \tfrac{1}{3}, 3)$ at \good{zero runtime overhead}.
+    \item \key{ROI Local-Shell Blob Loss:} Per-lesion Soft Dice + BCE inside $\pm 6$-voxel shell masking competing lesions ($>20\times$ small-lesion gradient boost).
+    \item \key{Convex vs.\ Additive Discovery:}
+      $$\mathcal{L}_{\text{convex}} = (1{-}w)\mathcal{L}_{\text{global}} + w\mathcal{L}_{\text{blob}}$$
+      avoids the $1.5\times$ positive-patch gradient bias of additive loss and lifts Fold-0 $<100\,\text{mm}^3$ recall \good{0/5 $\to$ 5/5}.
+  \end{itemize}
+  \end{block}
+\end{columns}
+\end{frame}
+
+% ============================================================================
+% SLIDE 7 — MULTI-SCALE BACKBONES & MEMOIZED HYSTERESIS v3 (Runze Liu, 3:15–3:55)
+% ============================================================================
+\begin{frame}{Multi-Scale Backbones, Native Global FOV \& Hysteresis v3 \speakerbadge{Part 2: Runze Liu}}
+\begin{columns}[T,onlytextwidth]
+  \column{0.48\textwidth}
+  \begin{block}{Multi-Scale From-Scratch Backbones}
+  \begin{itemize}\tightlist
+    \item \key{Large-FOV \texttt{ResEnc-L} (500ep):} $192^3$ (Raw) \& $224{\times}160{\times}192$ (MW) patches — \key{3.3--3.4$\times$ 3D FOV} vs.\ $128^3$.
+    \item \key{Compact \texttt{ResEnc-M} (\texttt{M3}):} Complementary $128^3$ scale diversity for boundary ensemble stability.
+    \item \good{Native Global-FOV \texttt{C1\_LowRes}:} Whole-abdomen \texttt{3d\_lowres} network trained purely from scratch — acts as an implicit liver-context filter without any external organ segmenter!
+  \end{itemize}
+  \end{block}
+  \column{0.49\textwidth}
+  \begin{block}{Exact Memoized Nested-CV 3D Hysteresis v3}
+  \begin{itemize}\tightlist
+    \item \key{Seed-and-Grow:} High core confidence ($\tau_{\text{seed}}{=}0.60$) + low contour floor ($\tau_{\text{grow}}{=}0.15$) prevents border shrinkage.
+    \item \key{Topological Refinements:} 1-voxel 3D closing bridges diagonal tumor cracks; rescue-bypass bug disabled; giant-mass noise floor ($\rho{=}0.003$) prunes rim specks.
+    \item \good{$\sim$800$\times$ Exact Speedup:} Memoizing unique 6-connected subsets $\mathcal{K}$ runs leak-free 5-fold Nested CV across 649 configs on all 80 scans in $<2$\,min (bit-for-bit verified).
+  \end{itemize}
+  \end{block}
+\end{columns}
+\end{frame}
+
+% ============================================================================
+% SLIDE 8 — DIAGNOSTIC ERROR ANALYSIS & NEGATIVE ABLATIONS (Runze Liu, 3:55–4:35)
+% ============================================================================
+\begin{frame}{Diagnostic Error Analysis \& Instructive Negative Findings \speakerbadge{Part 2: Runze Liu}}
+\centering
+\includegraphics[width=0.77\textwidth]{assets/fig5_fp_anatomy_and_size.pdf}
+\vspace{1.2mm}
+\begin{columns}[T,onlytextwidth]
+  \column{0.32\textwidth}
+  \begin{alertblock}{Neg.\ 1: Additive Blob}
+    $L_g + 0.5 L_b$ inflated raw FPs ($65 \to 78$) \& dropped Dice/c $-6.6\%$; fixed by convex $(1{-}w)L_g + wL_b$.
+  \end{alertblock}
+  \column{0.32\textwidth}
+  \begin{alertblock}{Neg.\ 2: \texttt{ResEnc-XL}}
+    $224{\times}256{\times}224$ hit peak LesDice (\key{0.841}) but overfit 64-scan folds ($-5.2\%$ Mean6 vs.\ \texttt{ResEnc-L}).
+  \end{alertblock}
+  \column{0.32\textwidth}
+  \begin{alertblock}{Neg.\ 3: TopK-10\% CE}
+    Hard-negative mining sharpened large-tumor edges but cut detection recall on both streams ($-6.0\%$ Mean6).
+  \end{alertblock}
+\end{columns}
+\end{frame}
+
+% ============================================================================
+% SLIDE 9 — FULL 80-CASE 5-FOLD LEADERBOARD (Runze Liu, 4:35–5:20)
+% ============================================================================
+\begin{frame}{Full 80-Case 5-Fold Pure From-Scratch Results \speakerbadge{Part 2: Runze Liu}}
+\centering
+\includegraphics[width=0.80\textwidth]{assets/fig3_ablation_ladder.pdf}
+\vspace{1mm}
+\renewcommand{\arraystretch}{1.04}
+{\fontsize{6.8}{8.2}\selectfont
+\begin{tabularx}{\linewidth}{@{}lcccccccc@{}}
+\toprule
+\key{80-Case 5-Fold OOF System (Strict Nested CV)} & \key{Dice/c} & \key{LDice} & \key{P$_{.5}$} & \key{P$_{0}$} & \key{R$_{.5}$} & \key{Mean6} & \key{Emp.} & \key{Wilcoxon $p$} \\
+\midrule
+\texttt{B1} (\texttt{ResEnc-M} Raw, 250ep) raw & 0.5174 & 0.8027 & 0.2005 & 0.2834 & 0.4754 & 0.4919 & 1/6 & Baseline \\
+\texttt{C1\_LowRes} (Global FOV, 250ep) + v3 & 0.5801 & 0.8149 & 0.5755 & 0.7986 & 0.4372 & 0.6355 & 5/6 & $0.124$ \\
+\texttt{M5L\_raw\_500} (Single 500ep) + v3 & 0.6006 & 0.8149 & 0.5667 & 0.7733 & 0.4645 & 0.6423 & 5/6 & $0.0059$ \\
+\texttt{ENS(LowRes + L500 + MW500, hyb)} + v3 & 0.5953 & 0.8167 & \good{0.6640} & \good{0.8000} & 0.4536 & 0.6460 & 5/6 & $0.0067$ \\
+\texttt{ENS(LowRes + L500 + MW500 + M3)} + v3 & 0.6305 & \good{0.8191} & 0.6103 & 0.7868 & 0.4536 & 0.6475 & \good{6/6} & $3.9\times 10^{-4}$ \\
+\rowcolor{MintBg}
+\textbf{\texttt{ENS(L500 + MW500 + M3)} (Champion)} & \good{0.6408} & 0.8143 & 0.6069 & 0.7724 & \good{0.4809} & \good{0.6546} & 5/6 & \good{$2.8\times 10^{-5}$} \\
+\bottomrule
+\end{tabularx}}
+\end{frame}
+
+% ============================================================================
+% SLIDE 10 — CROSS-CENTER ZERO-SHOT LOCO OOD (Runze Liu, 5:20–5:55)
+% ============================================================================
+\begin{frame}{Cross-Center Zero-Shot OOD Transfer (Egypt 60 $\to$ China 20) \speakerbadge{Part 2: Runze Liu}}
+\centering
+\includegraphics[width=0.73\textwidth]{assets/fig6_loco_ood_reversal.pdf}
+\vspace{1mm}
+\begin{columns}[T,onlytextwidth]
+  \column{0.48\textwidth}
+  \begin{block}{Zero-Shot Egypt-Only Hysteresis v3}
+  \begin{itemize}\tightlist
+    \item Zero Chinese images or labels touched during training or calibration.
+    \item \texttt{LOCO L-Raw} Prec$_{.5}$ leaps \good{25.7$\times$} ($0.0123 \to 0.3158$); Mean6 jumps \good{+13.1\%} ($0.3698 \to 0.5004$).
+    \item 1-voxel closing reconnects fractured giant tumors, raising strict Recall$_{.5}$ by \good{+9.4\%} ($0.2812 \to 0.3750$).
+  \end{itemize}
+  \end{block}
+  \column{0.49\textwidth}
+  \begin{block}{Adaptive Raw HU Beats Fixed Windows OOD}
+  \begin{itemize}\tightlist
+    \item Fixed physical multi-windowing (\texttt{LOCO L-MW}, Mean6 0.3585) degrades when unseen scanners shift liver HU.
+    \item Foreground-percentile $z$-scoring (\texttt{LOCO L-Raw}, Mean6 \good{0.5004}) absorbs cross-hospital calibration drift.
+    \item Pairing both streams hedges ID contrast against OOD shift!
+  \end{itemize}
+  \end{block}
+\end{columns}
+\end{frame}
+
+% ============================================================================
+% SLIDE 11 — PARETO FRONTIER & OFFLINE DOCKER (Runze Liu, 5:55–6:25)
+% ============================================================================
+\begin{frame}{74-Run Pareto Frontier \& Offline Docker (\texttt{finalproj-group02}) \speakerbadge{Part 2: Runze Liu}}
+\begin{columns}[T,onlytextwidth]
+  \column{0.57\textwidth}
+  \vspace{1mm}
+  \includegraphics[width=\linewidth]{assets/fig4_pr_pareto.pdf}
+  \vspace{1mm}
+  {\scriptsize\color{Muted}Pure-physics L2 CC Reranker reaches P$_{0}=0.824$ \& 6/6 empty on single models; Hysteresis~v3 wins balanced 6-metric rank.}
+  \column{0.41\textwidth}
+  \begin{block}{Production Docker Configuration}
+  \begin{itemize}\tightlist
+    \item \key{Models:} \texttt{L500-MW} + \texttt{L500-Raw} + \texttt{M3} (100\% \texttt{Dataset501/502} from scratch).
+    \item \key{Fusion:} Arithmetic mean + \texttt{low\_vram: true} sequential GPU execution.
+    \item \key{Hyst v3:} $\tau_{\text{seed}}{=}0.60,\; \tau_{\text{grow}}{=}0.15,$\\
+      $V_{\min}{=}80\,\text{mm}^3,\; c{=}1,\; \rho{=}0.003$.
+    \item \key{Output:} Strict binary \texttt{\{0, 1\} uint8} NIfTI matching exact input affine.
+    \item \good{21/21 unit tests} \& \good{197 verified runs} logged cleanly in GitHub.
+  \end{itemize}
+  \end{block}
+\end{columns}
+\end{frame}
+
+% ============================================================================
+% SLIDE 12 — INDIVIDUAL CONTRIBUTIONS & TAKEAWAYS (Runze Liu, 6:25–7:00)
+% ============================================================================
+\begin{frame}{Individual Contributions \& Key Takeaways \speakerbadge{Group 02 Summary}}
+\begin{columns}[T,onlytextwidth]
+  \column{0.57\textwidth}
+  \begin{block}{Runze Liu ($\sim$75\% Contribution — Part 2)}
+  \begin{itemize}\tightlist
+    \item Problem formulation, evaluator audit \& 80-scan diagnostics.
+    \item Dual-representation inputs, CT Physics OOD Aug, dust-filtered instance sampler \& ROI-scoped convex Blob Loss.
+    \item Multi-GPU campaign: 7 five-fold models (500ep, \texttt{C1\_LowRes}), negative ablations (\texttt{ResEnc-XL}, \texttt{TopK-10\%}), and LOCO OOD transfer.
+    \item Exact memoized Nested-CV Hysteresis~v3 ($\sim$800$\times$), L2 CC reranker, multi-model Docker engine, figures \& primary CVPR report.
+  \end{itemize}
+  \end{block}
+  \column{0.40\textwidth}
+  \begin{block}{Yuxiao Ye ($\sim$25\% Contribution — Part 1)}
+  \begin{itemize}\tightlist
+    \item Clinical motivation \& literature synthesis (LiTS, ULS23, TriALS).
+    \item NIfTI integrity audit \& metadata verification across all 80 scans.
+    \item Vanilla \texttt{B0} baseline setup \& independent verification of the Docker \texttt{ret == 2} bug and preflight tests.
+    \item Slide layout support \& Part~1 oral delivery.
+  \end{itemize}
+  \end{block}
+\end{columns}
+\vspace{1.5mm}
+{\color{Gold}\rule{\linewidth}{0.55pt}}\par
+\vspace{1.5mm}
+\begin{columns}[T,onlytextwidth]
+  \column{0.32\textwidth}
+  \centering\key{0.6408 Dice/c (+12.4\%)}\par{\scriptsize 55 wins / 20 losses ($p=2.8\times 10^{-5}$)}
+  \column{0.32\textwidth}
+  \centering\key{Native Global FOV}\par{\scriptsize 6/6 empty scans \& 3.31$\times$ precision, zero external weights}
+  \column{0.32\textwidth}
+  \centering\key{25.7$\times$ OOD Precision}\par{\scriptsize Raw-HU adaptive $z$-scoring + zero-shot Hyst v3}
+\end{columns}
+\vspace{1.5mm}
+\centering{\small\color{HKUST}\textbf{Thank you! Questions \& Discussion}}
+\end{frame}
+
+\end{document}

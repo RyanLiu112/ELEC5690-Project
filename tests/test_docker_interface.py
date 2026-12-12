@@ -121,6 +121,35 @@ class TestDockerModelInterface(unittest.TestCase):
         finally:
             Path(cfg_path).unlink(missing_ok=True)
 
+    def test_champion_production_inference_config_pure_scratch(self) -> None:
+        """Verify docker/src/inference_config.json uses strictly pure from-scratch models and Hyst v3."""
+        import json
+
+        cfg_path = DOCKER_SRC / "inference_config.json"
+        cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+        self.assertEqual(cfg["fusion"], "arith")
+        self.assertTrue(cfg["low_vram"])
+        self.assertTrue(cfg["use_hysteresis"])
+        self.assertEqual(len(cfg["models"]), 3)
+
+        allowed_datasets = {"Dataset501_TriALS_Venous", "Dataset502_TriALS_Venous_MW"}
+        expected_ch = []
+        for m in cfg["models"]:
+            self.assertIn(m["dataset_name"], allowed_datasets)
+            self.assertNotIn("Foundation", m["trainer_plans_cfg"])
+            self.assertNotIn("TotalSeg", m["trainer_plans_cfg"])
+            expected_ch.append(1 if m["input_mode"] == "raw" else 3)
+
+        mocks = [_MockPredictor(expected_channels=c) for c in expected_ch]
+        model = MySegmentation(config_path=str(cfg_path), predictors=mocks)
+        raw_ct = np.full((1, 20, 24, 24), 65.0, dtype=np.float32)
+        mask = model.process_image(raw_ct, {"spacing": (1.0, 0.85, 0.85)})
+        self.assertEqual(mask.shape, (20, 24, 24))
+        self.assertEqual(mask.dtype, np.uint8)
+        self.assertEqual(set(np.unique(mask).tolist()), {0, 1})
+        self.assertEqual(int(mask[6:12, 6:12, 6:12].sum()), 216)
+        self.assertEqual(int(mask[0:2, 0:2, 0:2].sum()), 0)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -7,117 +7,104 @@
 \begin{figure}[t]
     \centering
     \includegraphics[width=\linewidth]{fig/fig2_dataset_audit.pdf}
-    \caption{\textbf{Read-only audit of all 80 public TriALS Task~1 venous-phase CT scans.} (a)~Individual 6-connected lesions ($n{=}183$) span 7 orders of magnitude ($0.35\,\text{mm}^3$ to $2.92\,\text{L}$) with a $22\times$ median gap between Egypt ($1{,}220.5\,\text{mm}^3$) and China ($27{,}385.5\,\text{mm}^3$); 7 tiny ($<2\,\text{mm}^3$) China annotation fragments sit below our $10\,\text{mm}^3$ dust filter. (b)~Axial scan depth varies by $2.3\times$ (Egypt median $623$ slices vs.\ China $271$).}
+    \caption{\textbf{Read-only audit of all 80 public TriALS Task~1 venous-phase CT scans.} Left: six-connected lesions span seven orders of magnitude with a twenty-twofold median volume shift between Egypt and China; seven sub-2\,mm$^3$ Chinese fragments fall below our 10\,mm$^3$ dust threshold. Right: axial coverage differs more than twofold across centers, and all six empty venous scans originate from Egypt.}
     \label{fig:audit}
 \end{figure}
 
-Our read-only audit of all 80 released scans (\texttt{src/trials\_g02/data/audit.py}) verifies 0 missing pairs, 0 affine mismatches, uniform \texttt{LPS} orientation, and strictly binary masks in $\{0\}$ or $\{0,1\}$ (60 Egypt scans, \texttt{TriALS-0..99}; 20 China scans, \texttt{TriALS-202..237}). Key cross-center findings (\cref{fig:audit}):
-\begin{itemize}
-    \item \textbf{Empty venous scans:} 6 Egypt cases (\texttt{TriALS-29, 63, 68, 76, 79, 95}; $7.5\%$) contain zero label-1 voxels.
-    \item \textbf{Lesion scale \& dust:} 183 6-connected lesions (151 Egypt, 32 China; global median $V_{\text{med}}{=}1{,}532.17\,\text{mm}^3$). The smallest genuine Egypt lesion is $14.44\,\text{mm}^3$ ($z_{\text{span}}{\ge}2$), whereas China cases \texttt{TriALS-209/212} include 7 single-slice 1--5 voxel ($0.35$--$1.8\,\text{mm}^3$) fragments. Overall, $167/183$ ($91.3\%$) lesions span $z_{\text{span}}{\ge}3$ axial slices.
-    \item \textbf{Solitary dominant masses:} Of 16 scans containing a giant tumor $\ge 100{,}000\,\text{mm}^3$, 12 ($75\%$) are solitary ($n{=}1$); 3 multi-lesion Egypt scans have secondary metastases of $175.6$--$184{,}726.8\,\text{mm}^3$.
-    \item \textbf{Spacing \& FOV:} Median voxel spacing is $[0.909, 0.909, 0.800]\,\text{mm}$ (Egypt) vs.\ $[0.734, 0.734, 1.000]\,\text{mm}$ (China); global target spacing is $[1.0, 0.864, 0.864]\,\text{mm}$.
-\end{itemize}
+Our automated read-only audit of the 80 released venous-phase scans confirms zero missing image--label pairs, consistent affine matrices, uniform \texttt{LPS} orientation, and strictly binary label sets across 60 Egyptian cases and 20 Chinese cases (\cref{fig:audit}). Six Egyptian scans contain zero foreground voxels on the portal venous phase. Across the remaining 74 positive scans, we extract 183 six-connected lesion instances—151 from Egypt and 32 from China—with a cohort median volume of 1,532.17\,mm$^3$. The smallest genuine Egyptian metastasis occupies 14.44\,mm$^3$ across at least two slices, whereas two Chinese scans contain seven isolated single-slice contour fragments smaller than 2\,mm$^3$. Over ninety percent of genuine lesions span at least three axial slices. Among the 16 scans harboring a giant tumor exceeding 100,000\,mm$^3$, three-quarters are solitary masses. Median voxel spacing is $[0.909, 0.909, 0.800]$\,mm in Egypt and $[0.734, 0.734, 1.000]$\,mm in China, yielding a global isotropic-like target spacing of $[1.0, 0.864, 0.864]$\,mm.
 
-\paragraph{Official 6-Metric Ranking}
-Given binary predictions $\hat{Y} \in \{0,1\}^{X \times Y \times Z}$ and ground truth $Y \in \{0,1\}^{X \times Y \times Z}$, the unmodified official evaluator (\texttt{vendor/trials\_eval/evaluate.py}) extracts 3D 6-connected components via \texttt{scipy.ndimage.label} and scores six higher-is-better metrics: case-averaged \texttt{lesion\_dice\_per\_case} (empty--empty $= 1.0$), detected-instance \texttt{lesion\_dice} (mean Dice strictly over matched lesions with overlap $> 0.5$), micro-averaged \texttt{lesion\_precision} ($P_{.5}$) and \texttt{lesion\_recall} ($R_{.5}$) at overlap $> 0.5$, and micro-averaged \texttt{lesion\_precision\_greater\_zero} ($P_0$) and \texttt{lesion\_recall\_greater\_zero} ($R_0$) at overlap $> 0$. Methods are ranked separately on each metric ($r_1,\dots,r_6$), producing mean rank $R = \frac{1}{6}\sum_{m=1}^{6} r_m$ and course score $S = 60 + 40\frac{N - R}{N - 1}$.
+\paragraph{Official Six-Metric Ranking}
+Given a binary prediction $\hat{Y} \in \{0,1\}^{X \times Y \times Z}$ and ground truth $Y$, the unmodified official evaluator extracts three-dimensional six-connected components and computes six higher-is-better scores: case-averaged \texttt{Dice/case} where empty-to-empty yields 1.0, detected-instance \texttt{LesionDice} averaged over matched lesions with overlap above 0.5, micro-averaged lesion precision $P_{.5}$ and recall $R_{.5}$ at overlap above 0.5, and micro-averaged precision $P_0$ and recall $R_0$ at any nonzero overlap. Submissions are ranked independently on each metric, and the final leaderboard orders methods by their mean rank $R = \frac{1}{6}\sum_{m=1}^{6} r_m$.
 
-\subsection{Dual-Representation CT Input \& Physics OOD Augmentation}
+\subsection{Dual CT Representations and Physics Augmentation}
 \label{sec:windowing}
 
-Global CT $z$-score normalization (\texttt{CTNormalization}) is vulnerable to vendor out-of-FOV padding ($-3024$/$-2048$\,HU) and metallic streaks ($+13{,}117$\,HU), while compressing subtle hypo-attenuating hepatic parenchyma differences ($\Delta{\sim}15$--$30$\,HU). Rather than committing to a single input view, we construct two complementary representations:
+Standard foreground-percentile $z$-score normalization preserves linear Hounsfield-unit relationships and stabilizes cross-scanner intensity shifts, but it compresses narrow hepatic soft-tissue contrast where subtle hypodense metastases differ from normal parenchyma by only 15 to 30\,HU. Rather than relying on a single view, we train complementary networks on two representations constructed strictly from the venous CT volume:
 \begin{itemize}
-    \item \textbf{\texttt{Dataset501} (Raw HU, 1-ch):} Standard nnU-Net foreground-percentile-clipped \texttt{CTNormalization}, which preserves exact HU linearity and provides strong cross-center calibration and specificity.
-    \item \textbf{\texttt{Dataset502} (Multi-Window, 3-ch, \texttt{noNorm}):} Three radiologist-aligned linear windows scaled strictly to $[0,1]$ without cross-case statistics (zero fold-level normalization leakage):
+    \item \textbf{Raw HU Stream (\texttt{Dataset501}):} Single-channel CT processed with nnU-Net's foreground-clipped \texttt{CTNormalization}, prioritizing cross-scanner calibration stability and high specificity.
+    \item \textbf{Multi-Window Stream (\texttt{Dataset502}):} Three radiologist-aligned physical windows scaled linearly to $[0,1]$ using \texttt{noNorm} so zero cross-case statistics leak across folds:
     \begin{equation}
         I_c(x) = \mathrm{clip}\!\left(\frac{I_{\text{HU}}(x) - \ell_c}{u_c - \ell_c},\; 0,\; 1\right),
     \end{equation}
-    with $[\ell_1, u_1] = [-20, 180]$\,HU (narrow liver window, amplifying hypodense lesion contrast $>3\times$), $[\ell_2, u_2] = [-160, 240]$\,HU (standard abdominal soft tissue), and $[\ell_3, u_3] = [-300, 500]$\,HU (broad portal/vascular window).
+    spanning a narrow liver window $[-20, 180]$\,HU that amplifies subtle hypodense contrast, a standard soft-tissue window $[-160, 240]$\,HU, and a broad portal-vascular window $[-300, 500]$\,HU.
 \end{itemize}
 
-On \texttt{Dataset502}, we inject a lightweight \textbf{CT Physics OOD Augmentation} (\texttt{CTPhysicsOODTransform}) inside the nnU-Net~v2 transform pipeline before deep-supervision downsampling, simulating three real inter-hospital shifts strictly across CT channels (leaving optional anatomical channels untouched): (1)~venous bolus-timing intensity gain/offset shifts ($p{=}0.35$); (2)~scanner quantum noise injection ($p{=}0.30$); and (3)~anisotropic axial ($Z$-axis) PSF blur approximating thicker-slice reconstructions ($p{=}0.25$), followed by clipping to $[0,1]$.
+On the multi-window stream, we inject a lightweight \textbf{CT Physics OOD Augmentation} inside the nnU-Net transform pipeline prior to deep-supervision downsampling. During training, patches undergo random bolus-timing intensity gain and offset shifts, scanner quantum noise injection, and anisotropic axial point-spread blur approximating thicker-slice reconstructions before clipping back to $[0,1]$.
 
-\subsection{Dust-Filtered Volume-Weighted Instance Sampling}
-\label{sec:sampling}
-
-Default nnU-Net samples forced-foreground patches uniformly over \emph{foreground voxels}, so a $500{,}000\,\text{mm}^3$ China mass is sampled $10{,}000\times$ more frequently than a $50\,\text{mm}^3$ Egypt metastasis. Our custom \texttt{InstanceAwareNNUNetDataLoader} extracts 3D 6-connected GT lesion instances per preprocessed volume (via a Blosc2-compatible dataset proxy tracking case identifiers and masks across workers), \emph{filters out annotation dust} ($V_i < 10\,\text{mm}^3$, removing the 7 single-slice China artifacts), and selects lesion $i$ with probability $q_i \propto w_i$:
-\begin{equation}
-    w_i = \begin{cases}
-        1, & \text{uniform (\texttt{M2a})}, \\
-        \mathrm{clip}\!\left(\sqrt{V_{\text{med}} / V_i},\; \tfrac{1}{3},\; 3\right), & \text{inv-}\sqrt{\text{vol}}\text{ (\texttt{M2b/M3})},
-    \end{cases}
-\end{equation}
-where $V_{\text{med}} = 1{,}532\,\text{mm}^3$ is the empirical cohort median. A patch is then centered on a jittered foreground voxel inside lesion $i$'s tight bounding box. Because instance metadata is cached lazily per volume in memory, epoch runtime overhead is \textbf{zero} ($34.4\,\text{s/ep}$ for both \texttt{M1} and \texttt{M2a/M2b}).
-
-\subsection{ROI-Scoped Local-Shell Compound Blob Loss}
+\subsection{Dust-Filtered Instance Sampling and ROI Blob Loss}
 \label{sec:blobloss}
 
-To prevent large co-occurring tumors from swamping small-lesion gradients during backpropagation while keeping distant whole-body background strictly suppressed, we formulate an \textbf{ROI-Scoped Local-Shell Compound Blob Loss} (\texttt{BlobDiceCELoss}). For each training sample $b$ and each valid 6-connected GT lesion $k \in \{1,\dots,K_b\}$ ($\ge 8$ voxels, capped at the 16 smallest instances for bounded runtime), let $\Omega_k$ denote lesion $k$'s tight 3D bounding box expanded by a parenchyma margin of $m{=}6$ voxels along every axis. Define the local valid mask $V_k(x) = \mathbf{1}[x \in \Omega_k \land Y_b(x) \notin \text{other lesions } j{\neq}k \land Y_b(x) \neq y_{\text{ign}}]$ and target $T_k(x) = \mathbf{1}[\mathrm{CC}_b(x) = k]$. The per-instance local loss combines local Soft Dice and binary cross-entropy:
+Default nnU-Net samples forced-foreground patches uniformly across foreground voxels, causing a half-liter Chinese mass to draw ten thousand times more updates than a small Egyptian metastasis. Our custom \texttt{InstanceAwareNNUNetDataLoader} computes six-connected ground-truth components per volume, discards annotation dust smaller than 10\,mm$^3$ to exclude the seven single-slice Chinese fragments, and samples lesion $i$ with probability proportional to $w_i$:
 \begin{equation}
-    \mathcal{L}_k = 1 - \frac{2\sum_{x} p_x T_k(x) V_k(x) + \epsilon}{\sum_{x} (p_x + T_k(x)) V_k(x) + \epsilon}
-    + \beta\,\frac{\sum_x \mathrm{BCE}(z_x, T_k(x)) V_k(x)}{\max(\sum_x V_k(x), 1)},
+    w_i = \begin{cases}
+        1, & \text{uniform}, \\
+        \mathrm{clip}\!\big(\sqrt{V_{\text{med}} / V_i},\; \tfrac{1}{3},\; 3\big), & \text{inv-}\sqrt{\text{vol}},
+    \end{cases}
 \end{equation}
-where $p_x = \mathrm{softmax}(\ell_x)_1$, $z_x = \ell_{x,1} - \ell_{x,0}$, $\beta{=}0.5$, and $\epsilon{=}10^{-5}$ (evaluated in \texttt{fp32} for AMP stability). Restricting $\mathcal{L}_k$ to $\Omega_k$ amplifies small-lesion gradient magnitude by $>20\times$ vs.\ full-patch Soft Dice (verified by unit test). We compare two combinations with the global patch loss $\mathcal{L}_{\text{global}} = \mathcal{L}_{\text{CE}} + \mathcal{L}_{\text{Dice}}$ (applied only at deep-supervision scales with $\min(D,H,W) \ge 32$):
+where $V_{\text{med}}$ is the cohort median volume. Because instance bounding boxes are cached lazily in memory, patch sampling incurs zero additional wall-clock runtime per epoch.
+
+To prevent giant co-occurring masses from overwhelming small-lesion gradients during backpropagation while keeping distant background strictly penalized, we design an \textbf{ROI-Scoped Local-Shell Compound Blob Loss}. For each training sample $b$ and each valid six-connected lesion $k$ of at least eight voxels (capped at the 16 smallest instances per patch), let $\Omega_k$ denote lesion $k$'s tight bounding box padded by a six-voxel parenchyma margin on every axis. Define the local valid mask $V_k(x) = \mathbf{1}[x \in \Omega_k \land Y_b(x) \notin \text{other lesions } j{\neq}k \land Y_b(x) \neq y_{\text{ign}}]$ and binary target $T_k(x) = \mathbf{1}[\mathrm{CC}_b(x) = k]$. Each instance contributes a local Soft Dice plus binary cross-entropy term computed in \texttt{fp32}:
+\begin{equation}
+    \mathcal{L}_k = 1 - \frac{2\sum p_x T_k V_k + \epsilon}{\sum (p_x {+} T_k) V_k + \epsilon}
+    + \beta\,\frac{\sum \mathrm{BCE}(z_x, T_k) V_k}{\max(\sum V_k, 1)},
+\end{equation}
+with $\beta{=}0.5$, $\epsilon{=}10^{-5}$, and $z_x = \ell_{x,1} - \ell_{x,0}$. Restricting $\mathcal{L}_k$ to the local shell amplifies small-lesion gradient magnitude by over twentyfold relative to global Soft Dice. At high-resolution deep-supervision scales with spatial dimension at least 32, we combine the mean local blob loss $\mathcal{L}_{\text{blob}} = \frac{1}{K}\sum_k \mathcal{L}_k$ with the global patch Dice+CE loss $\mathcal{L}_{\text{global}}$ via convex normalization rather than unnormalized addition:
 \begin{align}
     \mathcal{L}_{\text{convex}}(w) &= (1 - w)\,\mathcal{L}_{\text{global}} + w\,\mathcal{L}_{\text{blob}}, \label{eq:convex}\\
-    \mathcal{L}_{\text{add}}(w) &= \mathcal{L}_{\text{global}} + w\,\mathcal{L}_{\text{blob}}, \label{eq:add}
+    \mathcal{L}_{\text{add}}(w) &= \mathcal{L}_{\text{global}} + w\,\mathcal{L}_{\text{blob}}. \label{eq:add}
 \end{align}
-where $\mathcal{L}_{\text{blob}} = \frac{1}{K}\sum_k \mathcal{L}_k$ (reverting to $\mathcal{L}_{\text{global}}$ on lesion-free background patches). As analyzed in \cref{sec:reflection}, convex normalization (\cref{eq:convex}) balances positive- and negative-patch gradient scales far better than unnormalized additive scaling (\cref{eq:add}).
+On lesion-free background patches, both objectives reduce cleanly to $\mathcal{L}_{\text{global}}$. As our ablations confirm, convex normalization matches positive- and negative-patch gradient scales and avoids the false-positive inflation caused by additive weighting.
 
-\subsection{Multi-Scale Residual Backbones (\texttt{ResEnc-M / L})}
+\subsection{Multi-Scale From-Scratch Residual Backbones}
 \label{sec:backbones}
 
-Following \emph{nnU-Net Revisited}~\cite{isensee2024nnu}, we build a controlled backbone ladder on identical stratified splits:
+Building systematically on the nnU-Net~v2 residual encoder family~\cite{isensee2024nnu}, we explore four complementary architectural scales trained purely from scratch:
 \begin{itemize}
-    \item \texttt{B0} (\texttt{PlainConv}, \texttt{nnUNetPlans}): Classic 3D nnU-Net matching the official TriALS Docker template ($23.1\,\text{s/ep}$).
-    \item \texttt{B1 / M1--M3} (\texttt{ResEnc-M}): 6-stage residual encoder $[32,64,128,256,320,320]$, patch $128^3$ ($2.10\text{M}$ voxels), batch size 2 ($8.7\,\text{GB}$ VRAM, $31.3$--$40.6\,\text{s/ep}$).
-    \item \texttt{B2 / M5} (\texttt{ResEnc-L}): Deep 6-stage residual encoder with $[1,3,4,6,6,6]$ blocks per stage, patch \textbf{$192^3$} ($7.08\text{M}$ voxels, \textbf{$3.38\times$ FOV}) on \texttt{Dataset501} and \textbf{$224{\times}160{\times}192$} ($6.88\text{M}$ voxels, \textbf{$3.28\times$ FOV}, spanning $22.4\,\text{cm}$ axially) on \texttt{Dataset502}, batch size 2 ($22.7$--$23.1\,\text{GB}$ of $96\,\text{GB}$ Blackwell VRAM, $100.6$--$121.1\,\text{s/ep}$).
+    \item \textbf{Baseline Backbones (\texttt{B0}, \texttt{B1}, \texttt{M3}):} \texttt{PlainConv} (\texttt{B0}) and six-stage \texttt{ResEnc-M} (\texttt{B1}, \texttt{M3}) operating on $128^3$ patches with feature widths up to 320.
+    \item \textbf{Large-FOV Full-Resolution (\texttt{ResEnc-L}):} Deep six-stage residual encoders with $[1,3,4,6,6,6]$ blocks per stage and tripled volumetric context: $192^3$ voxels on raw HU and $224{\times}160{\times}192$ voxels on multi-window CT. Beyond 250-epoch screening, we scale our two top full-resolution networks (\texttt{M5L\_raw} with $w{=}0.25$ and \texttt{M5L\_mw} with $w{=}0.50$) to 500 epochs across all five folds.
+    \item \textbf{Whole-Abdomen Context (\texttt{C1\_LowRes}):} To provide native hepatic localization without external organ segmenters, we train a \texttt{3d\_lowres} \texttt{ResEnc-L} network on coarsely resampled raw-HU volumes whose patch spans the entire abdomen, enabling implicit liver-boundary awareness purely from scratch.
+    \item \textbf{Capacity and Mining Controls (\texttt{ResEnc-XL}, \texttt{TopK-10\%}):} We additionally screen \texttt{ResEnc-XL} at $224{\times}256{\times}224$ patch size and hard-negative TopK-10\% cross-entropy on Fold~0 to locate the empirical capacity ceiling on 64-scan training folds.
 \end{itemize}
 
-\subsection{Consensus Fusion \& Exact Memoized 3D Hysteresis}
+\subsection{Consensus Fusion and Exact Memoized 3D Hysteresis}
 \label{sec:postproc}
 
-\paragraph{Cross-Representation Consensus Fusion}
-Given $M$ complementary models outputting 3D foreground softmax maps $\{P^{(m)}\}_{m=1}^M$ with normalized weights $\sum_m \alpha_m = 1$, standard arithmetic averaging $P_{\text{arith}} = \sum_m \alpha_m P^{(m)}$ allows a single overconfident hallucination ($0.99$ vs.\ $0.01$) to reach $0.50$. We additionally explore weighted geometric consensus $P_{\text{geom}} = \exp(\sum_m \alpha_m \log\max(P^{(m)}, 10^{-6}))$ and a smooth \textbf{hybrid consensus}:
+\paragraph{Multi-Scale Probability Fusion}
+Given $M$ complementary models emitting foreground softmax volumes $\{P^{(m)}\}_{m=1}^M$ with normalized weights $\alpha_m$, we compare standard arithmetic averaging $P_{\text{arith}} = \sum_m \alpha_m P^{(m)}$ against a hybrid arithmetic--geometric rule:
 \begin{equation}
-    P_{\text{hybrid}} = \tfrac{1}{2}\,P_{\text{arith}} + \tfrac{1}{2}\,P_{\text{geom}},
+    P_{\text{hybrid}} = \tfrac{1}{2}\,P_{\text{arith}} + \tfrac{1}{2}\exp\!\Big(\sum_{m=1}^{M} \alpha_m \log\max(P^{(m)}, 10^{-6})\Big),
 \end{equation}
-which preserves mutually agreed lesions ($0.95, 0.90 \mapsto 0.925$) while sharply dampening single-model hallucinations ($0.99, 0.01 \mapsto 0.300$).
+which preserves mutually agreed detections while sharply suppressing confident hallucinations emitted by a single model.
 
-\paragraph{Metric-Aligned 3D Hysteresis (v1 $\to$ v2 $\to$ v3)}
-Single thresholding ($\hat{Y} = \mathbf{1}[P \ge 0.5]$) tightly couples FP rejection with boundary shrinkage. Instead, our 3D Hysteresis decoder (\cref{alg:hyst}) decouples \emph{core detection confidence} ($\tau_{\text{seed}}$) from \emph{contour delineation} ($\tau_{\text{grow}} \le \tau_{\text{seed}}$), optionally bridges 1-voxel 6-connected cracks via 3D morphological closing ($c \in \{0,1\}$) before 6-connected labeling, applies physical volume and slice-span priors ($V_{\min}, z_{\min}$), and evolves across three principled versions:
-\begin{itemize}
-    \item \textbf{v1 (192 configs):} $\tau_{\text{seed}} \in [0.50, 0.85]$, $\tau_{\text{grow}} \in [0.25, 0.50]$, $V_{\min} \in [0, 60]\,\text{mm}^3$, $z_{\min} \in \{1,2\}$, with default rescue $\tau_{\text{rescue}} = 0.85$.
-    \item \textbf{v2 (721 configs):} Fixes the v1 bypass bug by setting $\tau_{\text{rescue}}{=}1.01$ (disabled), widens $\tau_{\text{seed}} \in [0.60, 0.96]$, lowers $\tau_{\text{grow}} \in [0.15, 0.50]$, extends $V_{\min} \in [0, 400]\,\text{mm}^3$ and $z_{\min} \in \{1,2,3\}$, and adds 1-voxel 3D crack closing $c \in \{0,1\}$.
-    \item \textbf{v3 (649 configs, Wave~4a):} Adds \emph{multi-slice safety floors} on high-confidence rescue ($V_i \ge 20\,\text{mm}^3 \land z_i \ge 2$) so multi-model consensus rescues genuine $<100\,\text{mm}^3$ lesions without admitting 1-voxel spikes, plus a \emph{dominant-mass relative noise floor} ($\rho \in \{0, 0.001, 0.003\}$): only when $\max_i V_i \ge 50{,}000\,\text{mm}^3$, drop rim satellites with $V_i < \rho \max_j V_j$ (leaving ordinary scans completely untouched).
-\end{itemize}
+\paragraph{Metric-Aligned 3D Hysteresis and CC Reranking}
+Fixed thresholding at 0.5 couples false-positive rejection directly to contour shrinkage. Our 3D Hysteresis decoder (\cref{alg:hyst}) decouples core seed confidence $\tau_{\text{seed}}$ from contour growth $\tau_{\text{grow}} \le \tau_{\text{seed}}$, optionally applies one-voxel 3D morphological closing ($c \in \{0,1\}$) prior to six-connected labeling to bridge diagonal tumor cracks, fills internal 3D holes, and filters candidate components by physical volume $V_{\min}$ and axial slice span $z_{\min}$. Across three iterative versions, v2 disabled a flawed default rescue bypass ($\tau_{\text{rescue}}{=}0.85$) that had admitted single-voxel spikes, while v3 introduced multi-slice safety floors on rescue alongside a dominant-mass relative noise floor $\rho$: whenever a scan contains a massive tumor exceeding 50,000\,mm$^3$, tiny rim satellites smaller than $\rho \max_j V_j$ are suppressed without affecting smaller-lesion scans. As an alternative learned decoder, we also evaluate a pure-physics L2-regularized connected-component reranker using strictly probability, morphology, and local CT Hounsfield-unit ring features trained under nested five-fold cross-validation.
 
 \begin{algorithm}[t]
 \caption{Exact Memoized Nested-CV 3D Hysteresis}
 \label{alg:hyst}
 \small
 \begin{algorithmic}[1]
-\Require OOF prob maps $\{P_n\}$, GT masks $\{Y_n\}$, spacings $\{s_n\}$, folds $\{\mathcal{F}_k\}_{k=1}^K$, config grid $\mathcal{G}$.
-\For{each case $n$ (in parallel across CPU workers)}
-    \State Crop $(P_n, Y_n)$ to tight union bbox of $(Y_n{=}1) \lor (P_n \ge \min \tau_{\text{grow}})$ with margin $\max(1, c_{\max}{+}1)$.
+\Require OOF probability maps $\{P_n\}$, ground truth $\{Y_n\}$, spacings $\{s_n\}$, folds $\{\mathcal{F}_k\}_{k=1}^K$, grid $\mathcal{G}$.
+\For{each scan $n$ in parallel across CPU workers}
+    \State Crop $(P_n, Y_n)$ to the union bounding box of $(Y_n{=}1) \lor (P_n \ge \min \tau_{\text{grow}})$ with margin $\max(1, c_{\max}{+}1)$.
     \For{each unique $(\tau_{\text{grow}}, c)$ in $\mathcal{G}$}
-        \State $M \gets \mathrm{Close}_c(P_n \ge \tau_{\text{grow}})$; label 6-conn components $\{C_i\}$.
+        \State $M \gets \mathrm{Close}_c(P_n \ge \tau_{\text{grow}})$; extract 6-conn.\ components $\{C_i\}$.
         \State Cache per-component $(V_i, z_i, p^{\max}_i, \bar{p}_i, \mathrm{FillHoles}(C_i))$.
-        \For{each config $\theta \in \mathcal{G}$ sharing $(\tau_{\text{grow}}, c)$}
+        \For{each configuration $\theta \in \mathcal{G}$ sharing $(\tau_{\text{grow}}, c)$}
             \State Filter $\{C_i\}$ by $(\tau_{\text{seed}}, \rho, \tau_{\text{rescue}}, V_{\min}, z_{\min}) \to$ key $\mathcal{K}$.
-            \If{$\mathcal{K}$ not in memo cache}
-                \State Score $\bigcup_{i\in\mathcal{K}} C_i$ using exact \texttt{detect\_lesions} from \texttt{vendor/trials\_eval}.
+            \If{$\mathcal{K}$ is not in the per-case memo table}
+                \State Score $\bigcup_{i\in\mathcal{K}} C_i$ via exact \texttt{detect\_lesions}.
             \EndIf
         \EndFor
     \EndFor
 \EndFor
-\For{each held-out fold $k = 1,\dots,K$}
-    \State $\theta^*_k \gets \argmin_{\theta \in \mathcal{G}} \mathrm{MeanRank}_6(\theta;\; \bigcup_{j \neq k} \mathcal{F}_j)$ \Comment{Zero leakage!}
-    \State Decode $n \in \mathcal{F}_k$ with $\theta^*_k$ and save binary \texttt{uint8} NIfTI.
+\For{each held-out outer fold $k = 1,\dots,K$}
+    \State $\theta^*_k \gets \argmin_{\theta \in \mathcal{G}} \mathrm{MeanRank}_6(\theta;\; \bigcup_{j \neq k} \mathcal{F}_j)$ \Comment{Leak-free!}
+    \State Decode $n \in \mathcal{F}_k$ with $\theta^*_k$ and export binary \texttt{uint8} NIfTI.
 \EndFor
 \State Verify pooled nested OOF masks via unmodified \texttt{evaluate.py}.
 \end{algorithmic}
 \end{algorithm}
 
-\paragraph{Exact Component-Set Memoization (${\sim}800\times$ Speedup)}
-Because $\mathcal{G}$ only contains 4--8 unique $(\tau_{\text{grow}}, c)$ pairs per case and typical CT scans contain only 10--40 candidate components above $\tau_{\text{grow}}$, 721 configs collapse to ${\sim}25$ distinct component subsets $\mathcal{K}$. Memoizing exact \texttt{detect\_lesions} calls by tuple $\mathcal{K}$ evaluates $16 \times 721 = 11{,}536$ volumetric configurations in $<30\,\text{s}$—verified bit-for-bit identical to naive full-volume filtering in unit tests—before verifying final nested OOF masks with the unmodified official \texttt{evaluate.py} subprocess.
+\paragraph{Exact Component-Set Memoization}
+Because a 649-configuration v3 grid contains only a handful of distinct $(\tau_{\text{grow}}, c)$ pairs per volume, candidate filtering collapses to roughly twenty-five unique component subsets $\mathcal{K}$ per scan. Memoizing exact \texttt{detect\_lesions} calls by tuple $\mathcal{K}$ achieves roughly an $800\times$ speedup over full-volume disk sweeps—verified bit-for-bit equivalent to naive volumetric filtering in unit tests—enabling exhaustive leak-free five-fold Nested CV across all 80 scans in under two minutes.

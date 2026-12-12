@@ -1,8 +1,12 @@
 \begin{strip}
 \centering
-\vspace{-1.4em}
-\includegraphics[width=\textwidth]{fig/fig1_pipeline.pdf}
-\captionof{figure}{\textbf{Overview of our 100\% Track-A metric-aligned 3D framework for TriALS Task 1.} Using strictly the 80 released venous-phase CT scans (zero external data or weights), we pair a standard clipped raw-HU stream (\texttt{Dataset501}) with a radiologist 3-channel multi-window stream augmented by CT physics OOD perturbations (\texttt{Dataset502}), train multi-scale 3D residual encoder U-Nets (\texttt{ResEnc-M} $128^3$ and large-FOV \texttt{ResEnc-L} $192^3$/$224{\times}160{\times}192$) with dust-filtered inverse-square-root lesion-instance sampling and ROI-scoped local-shell compound Blob Loss, fuse complementary softmax volumes via arithmetic or hybrid arithmetic--geometric consensus, and decode binary $\{0,1\}$ masks with leak-free Nested-CV calibrated 3D Hysteresis.}
+\vspace{-2.0em}
+\begin{minipage}{\textwidth}
+\centering
+\includegraphics[width=0.95\textwidth]{fig/fig1_pipeline.pdf}
+\vspace{8pt}
+\captionof{figure}{\textbf{Overview of our from-scratch multi-scale dual-representation framework for TriALS Task~1.} Trained exclusively on the 80 public portal-venous CT scans without external datasets or pretrained weights, our pipeline pairs raw Hounsfield-unit normalization with a radiologist three-channel multi-window stream under CT physics perturbations, couples large-FOV residual encoders with dust-filtered instance sampling and ROI-scoped convex Blob Loss, fuses multi-scale probabilities, and decodes strictly binary masks via leak-free Nested-CV 3D Hysteresis~v3.}
 \label{fig:pipeline}
-\vspace{0.3em}
+\end{minipage}
+\vspace{0.1em}
 \end{strip}
