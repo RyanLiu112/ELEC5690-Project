@@ -4,55 +4,10 @@
 \subsection{Experimental Protocol and Infrastructure}
 \label{sec:setup}
 
-All 80 public venous-phase scans are partitioned once prior to training into deterministic five-fold splits stratified jointly by clinical center (twelve Egyptian and four Chinese scans per fold), presence of empty venous scans, and small-lesion burden. For cross-center out-of-distribution testing, we also freeze a strict Leave-One-Center-Out (LOCO) split training exclusively on all 60 Egyptian scans and testing zero-shot on all 20 unseen Chinese scans, touching zero Chinese images or labels during training or hyperparameter selection.
-
-All models share the nnU-Net~v2 (\texttt{v2.8.1}) SGD optimization schedule with initial learning rate $10^{-2}$, Nesterov momentum 0.99, polynomial decay, 250 batches per epoch, and sliding-window test-time augmentation exporting full float probability maps. Training ran across NVIDIA RTX PRO 6000 Blackwell GPUs with 96\,GB VRAM using a custom containerized PyTorch~\texttt{2.8.0+cu128} environment compiled with native \texttt{sm\_120} kernels. Every metric reported in this paper is verified by the \textbf{unmodified} official \texttt{vendor/trials\_eval/evaluate.py} executed through an isolated subprocess shim. To eliminate threshold leakage, all five-fold hysteresis and reranker scores are evaluated via strict outer five-fold Nested CV, fitting post-processing rules exclusively on the remaining 64 training-fold OOF cases before decoding each held-out 16-case fold. We assess statistical significance on per-case Dice across all 80 patients using paired bootstrap resampling with 2,000 replicates and two-sided Wilcoxon signed-rank tests against the raw \texttt{B1} baseline.
+All 80 venous-phase scans are partitioned once into deterministic five-fold splits stratified by center (12 Egypt, 4 China/fold), empty scans, and small-lesion burden, alongside a strict Leave-One-Center-Out (LOCO) split training solely on Egypt (60) and testing zero-shot on unseen China (20). All models share nnU-Net~v2 (\texttt{v2.8.1}) SGD ($lr{=}10^{-2}$, Nesterov 0.99, polynomial decay, 250 batches/epoch, sliding-window TTA) on RTX PRO 6000 Blackwell GPUs (96\,GB, PyTorch~\texttt{2.8.0+cu128}). Every metric is verified by the \textbf{unmodified} official \texttt{evaluate.py}. To prevent threshold leakage, all five-fold hysteresis, reranker, and training-free scores use strict outer five-fold Nested CV (fitting rules exclusively on the 64 training-fold OOF scans per fold), with 2,000-replicate paired bootstrap CIs and two-sided Wilcoxon signed-rank tests on per-case Dice.
 
 \subsection{Full 80-Case Five-Fold Pure From-Scratch Results}
 \label{sec:fivefold}
-
-\begin{figure*}[t]
-    \centering
-    \includegraphics[width=\textwidth]{fig/fig3_ablation_ladder.pdf}
-    \caption{\textbf{End-to-end pure from-scratch optimization trajectory.} Left: strict five-fold nested OOF progression across all 80 patients from our \texttt{B1} residual baseline to the champion 500-epoch three-model ensemble. Right: controlled Fold-0 equal-budget ablations highlighting both positive scaling gains and clean negative findings on TopK-10\% hard-negative mining and \texttt{ResEnc-XL} overfitting.}
-    \label{fig:ladder}
-\end{figure*}
-
-\begin{table*}[t]
-\centering
-\caption{\textbf{Complete 80-case five-fold pooled OOF leaderboard (183 lesions, 6 empty venous scans, 100\% pure from-scratch).} All scores are computed by the unmodified official \texttt{evaluate.py} under strict leak-free nested five-fold CV. Paired $\Delta$Dice/c and Wilcoxon $p$-values compare against \texttt{B1} raw. \texttt{Emp.} indicates how many of the 6 empty venous scans are predicted perfectly with zero false positives. Best values per column are \textbf{bolded}.}
-\label{tab:oof80}
-\resizebox{\textwidth}{!}{%
-\begin{tabular}{@{}l l c c c c c c c c c c@{}}
-\toprule
-\textbf{Model / Ensemble (5-Fold OOF)} & \textbf{Post} & \textbf{Dice/c} & \textbf{LesDice} & \textbf{Prec$_{.5}$} & \textbf{Prec$_{0}$} & \textbf{Rec$_{.5}$} & \textbf{Rec$_{0}$} & \textbf{Mean6} & \textbf{Emp.} & \textbf{$\Delta$Dice/c vs.\ B1} & \textbf{Wilcoxon $p$} \\
-\midrule
-\texttt{B1} (\texttt{ResEnc-M}, Raw HU, 250ep) & raw & 0.5174 & 0.8027 & 0.2005 & 0.2834 & 0.4754 & 0.6721 & 0.4919 & 1/6 & Baseline & --- \\
-\texttt{B1} (\texttt{ResEnc-M}, Raw HU, 250ep) & Hyst v3 & 0.5355 & 0.7999 & 0.4083 & 0.5367 & \textbf{0.4863} & 0.6393 & 0.5677 & 1/6 & $+0.0182$ & $0.1755$ \\
-\texttt{M3} (\texttt{ResEnc-M}, MW+Blob 0.5, 250ep) & raw & 0.5304 & 0.8050 & 0.1426 & 0.2275 & 0.4590 & \textbf{0.7322} & 0.4828 & 1/6 & $+0.0130$ & $0.1411$ \\
-\texttt{M3} (\texttt{ResEnc-M}, MW+Blob 0.5, 250ep) & Hyst v3 & 0.5548 & 0.8170 & 0.4368 & 0.6158 & 0.4536 & 0.6393 & 0.5862 & 2/6 & $+0.0374$ & $0.0748$ \\
-\texttt{M5L\_raw} (\texttt{ResEnc-L}, Raw+Blob 0.25, 250ep) & Hyst v3 & 0.5855 & 0.8255 & 0.4969 & 0.7239 & 0.4426 & 0.6448 & 0.6199 & 3/6 & $+0.0681$ & $0.0103$ \\
-\texttt{M5L\_mw} (\texttt{ResEnc-L}, MW+Blob 0.5, 250ep) & Hyst v3 & 0.5994 & 0.8123 & 0.4944 & 0.6798 & 0.4809 & 0.6612 & 0.6213 & 4/6 & $+0.0820$ & $0.0045$ \\
-\texttt{C1\_LowRes} (Global FOV Raw, 250ep) & raw & 0.5702 & 0.8162 & 0.3737 & 0.6010 & 0.4044 & 0.6503 & 0.5693 & 5/6 & $+0.0528$ & $0.2885$ \\
-\texttt{C1\_LowRes} (Global FOV Raw, 250ep) & Hyst v3 & 0.5801 & 0.8149 & 0.5755 & 0.7986 & 0.4372 & 0.6066 & 0.6355 & 5/6 & $+0.0627$ & $0.1244$ \\
-\texttt{M5L\_raw} (250ep) + Pure CC Reranker & prob\_morph & 0.6112 & \textbf{0.8319} & 0.6134 & \textbf{0.8235} & 0.3989 & 0.5355 & 0.6357 & \textbf{6/6} & $+0.0938$ & $0.0227$ \\
-\texttt{M5L\_mw\_500} (\texttt{ResEnc-L}, MW, 500ep) & Hyst v3 & 0.6118 & 0.8143 & 0.5092 & 0.6994 & 0.4536 & 0.6230 & 0.6185 & 5/6 & $+0.0944$ & $0.0019$ \\
-\rowcolor{rowhl}
-\texttt{M5L\_raw\_500} (\texttt{ResEnc-L}, Raw, 500ep) & Hyst v3 & 0.6006 & 0.8149 & 0.5667 & 0.7733 & 0.4645 & 0.6339 & 0.6423 & 5/6 & $+0.0832$ & $0.0059$ \\
-\midrule
-\texttt{ENS(M5L\_raw + M5L\_mw)} (250ep, arith)$^\dagger$ & Hyst v3 & 0.6046 & 0.8218 & 0.6054 & 0.7687 & \textbf{0.4863} & 0.6175 & 0.6507 & 4/6 & $+0.0872$ & $3.8\times 10^{-4}$ \\
-\texttt{ENS(M5L\_raw\_500 + M5L\_mw\_500)} (arith) & Hyst v3 & 0.6132 & 0.8148 & 0.6187 & 0.7914 & 0.4699 & 0.6011 & 0.6515 & 5/6 & $+0.0958$ & $8.0\times 10^{-4}$ \\
-\texttt{ENS(LowRes + L500 + MW500)} (hybrid) & Hyst v3 & 0.5953 & 0.8167 & \textbf{0.6640} & 0.8000 & 0.4536 & 0.5464 & 0.6460 & 5/6 & $+0.0780$ & $0.0067$ \\
-\rowcolor{rowhl}
-\texttt{ENS(LowRes + L500 + MW500 + M3)} (arith) & Hyst v3 & 0.6305 & 0.8191 & 0.6103 & 0.7868 & 0.4536 & 0.5847 & 0.6475 & \textbf{6/6} & $+0.1131$ & $3.9\times 10^{-4}$ \\
-\rowcolor{rowbest}
-\texttt{ENS(L500 + MW500 + M3)} \textbf{(Champion)} & Hyst v3 & \textbf{0.6408} & 0.8143 & 0.6069 & 0.7724 & 0.4809 & 0.6120 & \textbf{0.6546} & 5/6 & $\mathbf{+0.1235}$ & $\mathbf{2.8\times 10^{-5}}$ \\
-\bottomrule
-\end{tabular}%
-}
-\vspace{1pt}
-{\footnotesize $^\dagger$Holds the \#1 mean rank across all 74 evaluated 80-case runs (MeanRank 21.17 vs.\ \texttt{B1} raw 52.83); Champion 95\% paired bootstrap CI for $\Delta$Dice/c is $[+0.0639, +0.1867]$ with 55 wins, 5 ties, and 20 losses across 80 patients.}
-\end{table*}
 
 We trained seven complete five-fold models across all 80 scans and evaluated 74 distinct model, ensemble, and post-processing combinations using the unmodified official scorer (\cref{tab:oof80}, \cref{fig:ladder}a, and \cref{fig:pareto}). Four clear empirical patterns emerge:
 
@@ -63,14 +18,14 @@ Moving from the $128^3$ \texttt{ResEnc-M} baseline \texttt{B1} to large-FOV \tex
 Our purely from-scratch \texttt{C1\_LowRes} model delivers the highest raw-argmax precision of any single network at 0.3737—more than double that of full-resolution 250-epoch models—and reaches 0.5755 strict precision and 0.7986 any-overlap precision after Hysteresis~v3, solving five of six empty scans on its own. Fusing \texttt{C1\_LowRes} with our two 500-epoch full-resolution models via hybrid consensus pushes strict precision to 0.6640, more than triple the baseline, while adding \texttt{M3} in a four-model multi-FOV ensemble solves all six empty venous scans with zero false positives and reaches 0.6305 case Dice.
 
 \paragraph{Multi-Scale Dual-Representation Champion}
-Combining our two 500-epoch large-FOV specialists with the complementary $128^3$ \texttt{M3} model under arithmetic averaging and Hysteresis~v3 achieves our all-time highest 80-case performance: case Dice reaches 0.6408 and the six-metric mean reaches 0.6546. Paired patient-level evaluation confirms a twelve-point gain in case Dice over raw \texttt{B1}, winning on 55 patients against 20 losses with a Wilcoxon $p$-value of $2.8\times 10^{-5}$. Because this three-model ensemble balances peak case Dice, strong strict precision above 0.60, and strong recall across both clinical centers while keeping Docker inference latency compact, we select it as our final offline submission configuration.
+Combining our two 500-epoch large-FOV specialists with the complementary $128^3$ \texttt{M3} model under arithmetic averaging and Hysteresis~v3 achieves our highest pure from-scratch 80-case performance: case Dice reaches 0.6408 and the six-metric mean reaches 0.6546. Paired patient-level evaluation confirms a twelve-point gain in case Dice over raw \texttt{B1}, winning on 55 patients against 20 losses with a Wilcoxon $p$-value of $2.8\times 10^{-5}$. We freeze this three-model ensemble (\texttt{Champ3}) as our backbone foundation, atop which our training-free module (\cref{sec:training_free}) delivers the final 0.6715 submission.
 
 \paragraph{Pure-Physics CC Reranker vs.\ Hysteresis v3}
 As visualized on the 74-run Pareto frontier (\cref{fig:pareto}), our learned L2 connected-component reranker using strictly probability and morphology features achieves remarkable single-model specificity—reaching 0.8235 any-overlap precision and solving all six empty scans on 250-epoch \texttt{M5L\_raw}—at the cost of roughly four to six points of recall compared to Hysteresis~v3. Hysteresis~v3 remains superior on balanced multi-metric ranking because its seed-and-grow decoding preserves subtle lesion recall while keeping false positives tightly controlled.
 
 \begin{figure}[t]
     \centering
-    \includegraphics[width=\linewidth]{fig/fig4_pr_pareto.pdf}
+    \includegraphics[width=0.92\linewidth]{fig/fig4_pr_pareto.pdf}
     \caption{\textbf{80-case lesion Precision--Recall frontier across all 74 pure from-scratch runs.} Dotted contours mark constant F1 scores. Nested-CV Hysteresis~v3, multi-scale ensembling, and native Global-FOV fusion shift detection decisively toward the upper-right frontier relative to raw argmax.}
     \label{fig:pareto}
 \end{figure}
@@ -113,18 +68,17 @@ As visualized on the 74-run Pareto frontier (\cref{fig:pareto}), our learned L2 
 }
 \end{table}
 
-To isolate individual design factors before investing five-fold compute, we ran controlled 250-epoch ablations on Fold~0 (\cref{tab:fold0} and \cref{fig:ladder}b). Every positive component in our final system earned its place through single-factor validation, while four negative results prevented wasted scaling:
-
+To isolate design factors before five-fold scaling, we ran equal-budget 250-epoch Fold-0 ablations (\cref{tab:fold0}, \cref{fig:ladder}b), confirming every positive module while diagnosing four instructive negative findings:
 \begin{itemize}
-    \item \textbf{Single-Factor Ladder:} Replacing \texttt{PlainConv} with \texttt{ResEnc-M} lifts raw case Dice by over six points, and adding multi-window CT with physics augmentation improves overall balance. Dust-filtered inverse-square-root instance sampling further stabilizes Egypt Dice at zero epoch overhead. Adding ROI-scoped convex Blob Loss yields the largest single jump on \texttt{ResEnc-M}, lifting sub-100\,mm$^3$ lesion detection from zero out of five in \texttt{B0} to a perfect five out of five. Scaling to \texttt{ResEnc-L} cuts raw pure false positives from 64 to 26 and clears the empty scan \texttt{TriALS-29} even before post-processing (\cref{fig:fp_size}a).
-    \item \textbf{Convex vs.\ Additive Blob Loss:} Adding $\mathcal{L}_{\text{blob}}$ without convex normalization boosts patch-level validation Dice but degrades full-volume case Dice by over six points on \texttt{ResEnc-M} and nearly ten points in mean score on \texttt{ResEnc-L} multi-window CT. Because additive loss scales positive-patch gradient norm by $1.5\times$ relative to negative patches, it systematically biases predictions toward extra false positives. Convex weighting eliminates this bias on both raw and multi-window streams.
-    \item \textbf{Hysteresis Rescue-Bypass Diagnosis:} Auditing false-positive peak probabilities revealed that modern 3D networks emit sharp confidence even on tiny two-voxel artifacts. Our initial v1 rescue rule ($\tau_{\text{rescue}}{=}0.85$) inadvertently exempted these spikes from volume filtering; disabling that bypass in v2 and adding multi-slice safety floors in v3 immediately doubled single-model strict precision.
-    \item \textbf{Capacity Overfitting (\texttt{ResEnc-XL}) and Hard-Negative Mining (\texttt{TopK-10\%}):} Scaling further to \texttt{ResEnc-XL} at $224{\times}256{\times}224$ patch size achieves our highest single-model detected-lesion Dice at 0.8413 raw and 0.8376 calibrated, yet overfits the 64-scan training folds, missing all sub-100\,mm$^3$ lesions and trailing \texttt{ResEnc-L} by over five points in mean six-metric score. Similarly, TopK-10\% cross-entropy sharpens large-lesion overlap but reduces detection recall on both representations. We therefore kept \texttt{ResEnc-L} and promoted \texttt{C1\_LowRes} to full five-fold training instead.
+    \item \textbf{Single-Factor Ladder:} \texttt{ResEnc-M} lifts raw Dice/c $+6\%$ over \texttt{PlainConv}; multi-window CT + physics augmentation and dust-filtered sampling stabilize Egypt Dice at zero overhead; convex Blob Loss lifts sub-100\,mm$^3$ recall from $0/5$ to $5/5$; and \texttt{ResEnc-L} slashes raw pure FPs from 64 to 26 while clearing empty scan \texttt{TriALS-29} raw (\cref{fig:fp_size}a).
+    \item \textbf{Convex vs.\ Additive Blob Loss:} Unnormalized additive $\mathcal{L}_{\text{blob}}$ scales positive-patch gradients $1.5\times$ relative to negatives, degrading case Dice ${>}6\%$ on \texttt{ResEnc-M} and Mean6 ${\approx}10\%$ on \texttt{ResEnc-L} MW; convex weighting removes this bias cleanly.
+    \item \textbf{Hysteresis Rescue-Bypass Fix:} v1's $\tau_{\text{rescue}}{=}0.85$ bypass exempted high-confidence 2-voxel spikes from $V_{\min}$; disabling it in v2 and adding multi-slice safety floors in v3 doubled single-model strict precision.
+    \item \textbf{Capacity Overfitting (\texttt{ResEnc-XL}) \& \texttt{TopK-10\%}:} \texttt{ResEnc-XL} ($224{\times}256{\times}224$) reaches peak LesDice (0.8376) yet overfits 64-scan folds (missing all $<$100\,mm$^3$ lesions, trailing \texttt{ResEnc-L} by $>5\%$ Mean6), while TopK-10\% CE hurts detection recall on both streams. We therefore retained \texttt{ResEnc-L} and promoted \texttt{C1\_LowRes}.
 \end{itemize}
 
 \begin{figure}[t]
     \centering
-    \includegraphics[width=\linewidth]{fig/fig5_fp_anatomy_and_size.pdf}
+    \includegraphics[width=0.90\linewidth]{fig/fig5_fp_anatomy_and_size.pdf}
     \caption{\textbf{Diagnostic error analysis and center-stratified 80-case performance.} Left: spatial breakdown of Fold-0 raw false positives proves that large-FOV \texttt{ResEnc-L} slashes both distant extra-hepatic FPs and empty-scan errors. Right: across all 80 scans, our champion ensemble lifts both Chinese and Egyptian Dice and strict precision simultaneously.}
     \label{fig:fp_size}
 \end{figure}
@@ -155,15 +109,10 @@ To isolate individual design factors before investing five-fold compute, we ran 
 }
 \end{table}
 
-Disaggregating the 80-case OOF results by clinical center and lesion volume (\cref{tab:stratified} and \cref{fig:fp_size}b) reveals clean complementary strengths. Our champion 500-epoch ensemble improves Chinese case Dice from 0.749 to 0.814 while more than tripling Chinese strict precision, and simultaneously lifts Egyptian case Dice from 0.440 to 0.583 with Egyptian strict precision exceeding 0.67. Across medium and large lesions, strict recall climbs steadily, reaching 0.762 strict recall and 0.881 any-overlap recall on masses above 10,000\,mm$^3$. The remaining ceiling sits squarely in sub-100\,mm$^3$ lesions, where the Nested-CV volume threshold ($V_{\min}{=}80$\,mm$^3$) trades away tiny detections to prevent large precision penalties from noisy micro-fragments—an intrinsic trade-off of unweighted six-connected precision.
-
-\subsection{Cross-Center Zero-Shot OOD Transfer (LOCO)}
-\label{sec:loco}
-
 \begin{figure}[t]
     \centering
-    \includegraphics[width=\linewidth]{fig/fig6_loco_ood_reversal.pdf}
-    \caption{\textbf{Zero-shot Egypt $\to$ unseen China LOCO transfer (zero Chinese labels used).} Left: transferring an Egypt-only hysteresis rule lifts every backbone dramatically, with raw-HU \texttt{ResEnc-L} achieving a twenty-fivefold precision surge. Right: adaptive raw-HU normalization dramatically outperforms fixed physical multi-windowing under unseen scanner shifts.}
+    \includegraphics[width=0.88\linewidth]{fig/fig6_loco_ood_reversal.pdf}
+    \caption{\textbf{Zero-shot Egypt $\to$ unseen China LOCO transfer (zero Chinese labels used).} Left: transferring an Egypt-only hysteresis rule lifts every backbone dramatically, with raw-HU \texttt{ResEnc-L} achieving a $25\times$ precision surge. Right: adaptive raw-HU normalization outperforms fixed physical multi-windowing under unseen scanner shifts.}
     \label{fig:loco}
 \end{figure}
 
@@ -192,9 +141,53 @@ Disaggregating the 80-case OOF results by clinical center and lesion volume (\cr
 }
 \end{table}
 
-To stress-test generalization to an unseen hospital, \cref{tab:loco} and \cref{fig:loco} evaluate four distinct from-scratch models and their ensemble trained solely on 60 Egyptian scans and tested directly on 20 Chinese scans. Two findings stand out sharply. First, transferring a single Egypt-calibrated Hysteresis~v3 rule without seeing any Chinese data rescues every backbone from severe component fragmentation: on \texttt{LOCO M5L\_raw}, strict precision leaps more than twenty-fivefold from 0.0123 to 0.3158, any-overlap precision rises eighteenfold to 0.4737, and strict recall actually \emph{increases} by over nine percentage points from 0.2812 to 0.3750 because one-voxel closing reconnects fractured giant-tumor rims across the 0.5 overlap threshold. Second, comparing representations under zero-shot shift exposes a clear mechanistic asymmetry: whereas fixed physical multi-windowing excels when both centers appear in training, \texttt{LOCO M5L\_mw} degrades sharply on unseen Chinese scanners whose baseline hepatic attenuation differs from Egypt, whereas foreground-percentile $z$-scoring on raw Hounsfield units adapts cleanly to reach 0.5004 mean six-metric score. Pairing both representations inside our champion ensemble therefore hedges in-distribution contrast sensitivity against out-of-distribution scanner calibration drift.
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=0.80\textwidth]{fig/fig7_training_free.pdf}
+    \caption{\textbf{Training-free anatomical safety audit and 80-case strict Nested-CV progression.} Left: 3\,mm liver cropping fails on 5/80 scans (73.91\% GT cov.), whereas frozen 1\,mm \texttt{AtlasNet} covers 99.65\% (0 empty) and negative 104-organ exclusion preserves 99.76\% GT. Right: our training-free modules lift all six official metrics simultaneously to \textbf{0.6715} Mean6 (5/5 unanimous folds).}
+    \label{fig:tf_prog}
+\end{figure*}
 
-\subsection{Offline Docker Verification and Runtime Efficiency}
+\begin{table*}[t]
+\centering
+\caption{\textbf{Training-free 80-case 5-fold Nested-CV ablation atop frozen \texttt{01+02+03} (zero retraining, unmodified official \texttt{evaluate.py}).}}
+\label{tab:tf_oof80}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}l l c c c c c c c c c@{}}
+\toprule
+\textbf{Training-Free Method (Frozen \texttt{01+02+03})} & \textbf{Track} & \textbf{Dice/c} & \textbf{LesDice} & \textbf{Prec$_{.5}$} & \textbf{Prec$_{0}$} & \textbf{Rec$_{.5}$} & \textbf{Rec$_{0}$} & \textbf{Mean6} & \textbf{$\Delta$Mean6} & \textbf{Emp.} \\
+\midrule
+\texttt{Champ3 (01+02+03) + Hyst v3} (Exact Repro.) & Baseline & 0.6408 & 0.8143 & 0.6069 & 0.7724 & 0.4809 & 0.6120 & 0.6546 & --- & 5/6 \\
+\texttt{+ Weighted Arith (0.35/0.45/0.20) + HU Gate} & Track 1 (0 ext.) & 0.6255 & 0.8180 & 0.6250 & 0.8088 & 0.4645 & 0.6011 & 0.6571 & $+0.0025$ & 5/6 \\
+\midrule
+\texttt{+ 1\,mm Frozen Liver-Overlap Gate} (\texttt{LiverGate}) & Track 2 (Anat.) & 0.6319 & 0.8139 & 0.6312 & 0.8156 & 0.4863 & 0.6284 & 0.6679 & $+0.0133$ & 4/6 \\
+\texttt{+ Dual-Paradigm Rescue} ($<$100\,mm$^3$: 17.9\%) & Track 2 (Dual) & 0.6281 & 0.8145 & 0.5714 & 0.7578 & \textbf{0.5027} & \textbf{0.6667} & 0.6569 & $+0.0023$ & 4/6 \\
+\rowcolor{rowhl}
+\texttt{+ Weighted Arith + DualVerify} (\texttt{6/6 Empty}) & Track 2 (Dual) & 0.6258 & \textbf{0.8188} & \textbf{0.6462} & 0.8154 & 0.4590 & 0.5792 & 0.6574 & $+0.0028$ & \textbf{6/6} \\
+\rowcolor{rowbest}
+\texttt{+ HU + 1\,mm LiverGate + 8\% Intra-ZS} (\textbf{V5 Champ.}) & Track 2 (Dual) & \textbf{0.6443} & 0.8168 & 0.6449 & \textbf{0.8188} & 0.4863 & 0.6175 & \textbf{0.6715} & $\mathbf{+0.0169}$ & 5/6 \\
+\bottomrule
+\end{tabular}%
+}
+\end{table*}
+
+Disaggregating the 80-case OOF results by clinical center and lesion volume (\cref{tab:stratified} and \cref{fig:fp_size}b) reveals clean complementary strengths. Our champion 500-epoch ensemble improves Chinese case Dice from 0.749 to 0.814 while more than tripling Chinese strict precision, and simultaneously lifts Egyptian case Dice from 0.440 to 0.583 with Egyptian strict precision exceeding 0.67. Across medium and large lesions, strict recall climbs steadily, reaching 0.762 strict recall and 0.881 any-overlap recall on masses above 10,000\,mm$^3$. The remaining ceiling sits squarely in sub-100\,mm$^3$ lesions, where the Nested-CV volume threshold ($V_{\min}{=}80$\,mm$^3$) trades away tiny detections to prevent large precision penalties from noisy micro-fragments—an intrinsic trade-off of unweighted six-connected precision.
+
+\subsection{Cross-Center Zero-Shot OOD Transfer (LOCO)}
+\label{sec:loco}
+
+Training strictly on Egypt (60) and testing zero-shot on unseen China (20; \cref{tab:loco}, \cref{fig:loco}) exposes two key insights. First, transferring an Egypt-only Hysteresis~v3 rule rescues every backbone from fragmentation: on \texttt{LOCO M5L\_raw}, strict precision leaps $25\times$ ($0.0123{\to}0.3158$), any-overlap precision jumps $18\times$ ($0.4737$), and strict recall \emph{rises} $+9.4\%$ ($0.2812{\to}0.3750$) via one-voxel rim re-connection. Second, fixed physical multi-windowing (\texttt{LOCO M5L\_mw}) degrades under unseen Chinese scanner HU drift, whereas adaptive foreground-percentile raw-HU normalization (\texttt{LOCO M5L\_raw}) reaches \textbf{0.5004} Mean6—justifying pairing both streams in our ensemble to hedge contrast sensitivity against OOD drift.
+
+\subsection{Training-Free Inference-Time Enhancement}
+\label{sec:training_free}
+
+\paragraph{Anatomical Audit}
+Legacy 3\,mm liver cropping misses 5/80 livers (73.9\% GT coverage; 23/74 positive scans $<90\%$), whereas frozen 1.0\,mm \texttt{AtlasNet}~\cite{li2024abdomenatlas} yields 0 empty masks and \textbf{99.65\%} GT coverage (\cref{fig:tf_prog}a). Auditing reproduced \texttt{Champ3 + Hyst v3} (\texttt{0.6546}) shows that \textbf{5/28 (17.9\%)} of pure FPs lie outside the 1\,mm liver while 24--28/68 missed lesions exceed $0.50$ under frozen \texttt{AtlasNet}.
+
+\paragraph{Strict Nested-CV Results}
+Across 27 verified 80-case runs (\cref{tab:tf_oof80}, \cref{fig:tf_prog}b): (i) \textbf{Track~1} (zero external weights) lifts Mean6 to 0.6571 (\texttt{Prec$_0$}: 0.8088) via weighted fusion and HU gating; (ii) \textbf{Track~2} 1\,mm liver-overlap gating alone jumps $+1.33\%$ to \textbf{0.6679}, and adding 8\% intra-hepatic calibration (\textbf{V5 Champ.}) reaches \textbf{0.6715} Mean6 (\textbf{$+1.69\%$} vs.\ \texttt{Champ3}; \textbf{$+17.96\%$} vs.\ \texttt{B1}), improving \textbf{all six official metrics simultaneously} with strictly positive paired bootstrap 95\% CI ($[+0.0003, +0.0077]$), \textbf{5/5 unanimous folds} (\cref{sec:suppl_tf}), and joint Egypt/China precision gains ($0.670{\to}0.701$ / $0.546{\to}0.581$); (iii) optional variants unlock $<$100\,mm$^3$ recall ($0.000{\to}0.179$) or solve \textbf{6/6} empty scans.
+
+\subsection{Offline Docker Verification and Runtime}
 \label{sec:docker}
 
-Our final submission container \texttt{finalproj-group02} packages our three-model champion ensemble (\texttt{M5L\_raw\_500}, \texttt{M5L\_mw\_500}, and \texttt{M3}) with the exact global Hysteresis~v3 parameters selected across all 80 OOF cases ($\tau_{\text{seed}}{=}0.60$, $\tau_{\text{grow}}{=}0.15$, $V_{\min}{=}80$\,mm$^3$, $c{=}1$, $\rho{=}0.003$, rescue disabled) inside a single deterministic inference wrapper (\texttt{docker/src/Model.py}). Enabling sequential \texttt{low\_vram} loading allows all three five-fold ensembles to run safely within modest single-GPU memory footprints while exporting strictly binary $\{0,1\}$ \texttt{uint8} NIfTI volumes—eliminating the starter template's fatal \texttt{ret == 2} defect. All 21 deterministic unit tests covering windowing, instance sampling, Blob Loss gradients, memoized hysteresis equivalence, CC reranking, and Docker contract compliance pass cleanly offline.
+Our \texttt{finalproj-group02} image (8.9\,GiB \texttt{.tar.gz}, \texttt{linux/amd64}) bundles the 15-fold specialist ensemble with the 194.6\,MB \texttt{fp16} frozen \texttt{AtlasNet} prior and unanimous V5 rules ($\tau_{\text{seed}}{=}0.58$, $\tau_{\text{grow}}{=}0.15$, $V_{\min}{=}80$\,mm$^3$, $c{=}1$, $\rho{=}0.003$, $\phi_{\text{liv}}{=}0.15$, $\alpha{=}0.08$). Sequential \texttt{low\_vram} inference peaks at \textbf{11.80\,GiB} VRAM (verified up to 701-slice scans), fixes the starter template's \texttt{ret == 2} defect to emit binary $\{0,1\}$ \texttt{uint8} masks, and passes \texttt{verify\_bundle.py}, 3-case live offline GPU smoke tests, and 26 unit tests.

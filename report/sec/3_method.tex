@@ -6,7 +6,7 @@
 
 \begin{figure}[t]
     \centering
-    \includegraphics[width=\linewidth]{fig/fig2_dataset_audit.pdf}
+    \includegraphics[width=0.95\linewidth]{fig/fig2_dataset_audit.pdf}
     \caption{\textbf{Read-only audit of all 80 public TriALS Task~1 venous-phase CT scans.} Left: six-connected lesions span seven orders of magnitude with a twenty-twofold median volume shift between Egypt and China; seven sub-2\,mm$^3$ Chinese fragments fall below our 10\,mm$^3$ dust threshold. Right: axial coverage differs more than twofold across centers, and all six empty venous scans originate from Egypt.}
     \label{fig:audit}
 \end{figure}
@@ -66,6 +66,49 @@ Building systematically on the nnU-Net~v2 residual encoder family~\cite{isensee2
     \item \textbf{Capacity and Mining Controls (\texttt{ResEnc-XL}, \texttt{TopK-10\%}):} We additionally screen \texttt{ResEnc-XL} at $224{\times}256{\times}224$ patch size and hard-negative TopK-10\% cross-entropy on Fold~0 to locate the empirical capacity ceiling on 64-scan training folds.
 \end{itemize}
 
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=0.78\textwidth]{fig/fig3_ablation_ladder.pdf}
+    \caption{\textbf{End-to-end pure from-scratch optimization trajectory.} Left: strict five-fold nested OOF progression across all 80 patients from our \texttt{B1} residual baseline to the champion 500-epoch three-model ensemble. Right: controlled Fold-0 equal-budget ablations highlighting both positive scaling gains and clean negative findings on TopK-10\% hard-negative mining and \texttt{ResEnc-XL} overfitting.}
+    \label{fig:ladder}
+\end{figure*}
+
+\begin{table*}[t]
+\centering
+\caption{\textbf{Complete 80-case five-fold pooled OOF leaderboard (183 lesions, 6 empty venous scans, 100\% pure from-scratch).} All scores are computed by the unmodified official \texttt{evaluate.py} under strict leak-free nested five-fold CV. Paired $\Delta$Dice/c and Wilcoxon $p$-values compare against \texttt{B1} raw. \texttt{Emp.} indicates how many of the 6 empty venous scans are predicted perfectly with zero false positives. Best values per column are \textbf{bolded}.}
+\label{tab:oof80}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}l l c c c c c c c c c c@{}}
+\toprule
+\textbf{Model / Ensemble (5-Fold OOF)} & \textbf{Post} & \textbf{Dice/c} & \textbf{LesDice} & \textbf{Prec$_{.5}$} & \textbf{Prec$_{0}$} & \textbf{Rec$_{.5}$} & \textbf{Rec$_{0}$} & \textbf{Mean6} & \textbf{Emp.} & \textbf{$\Delta$Dice/c vs.\ B1} & \textbf{Wilcoxon $p$} \\
+\midrule
+\texttt{B1} (\texttt{ResEnc-M}, Raw HU, 250ep) & raw & 0.5174 & 0.8027 & 0.2005 & 0.2834 & 0.4754 & 0.6721 & 0.4919 & 1/6 & Baseline & --- \\
+\texttt{B1} (\texttt{ResEnc-M}, Raw HU, 250ep) & Hyst v3 & 0.5355 & 0.7999 & 0.4083 & 0.5367 & \textbf{0.4863} & 0.6393 & 0.5677 & 1/6 & $+0.0182$ & $0.1755$ \\
+\texttt{M3} (\texttt{ResEnc-M}, MW+Blob 0.5, 250ep) & raw & 0.5304 & 0.8050 & 0.1426 & 0.2275 & 0.4590 & \textbf{0.7322} & 0.4828 & 1/6 & $+0.0130$ & $0.1411$ \\
+\texttt{M3} (\texttt{ResEnc-M}, MW+Blob 0.5, 250ep) & Hyst v3 & 0.5548 & 0.8170 & 0.4368 & 0.6158 & 0.4536 & 0.6393 & 0.5862 & 2/6 & $+0.0374$ & $0.0748$ \\
+\texttt{M5L\_raw} (\texttt{ResEnc-L}, Raw+Blob 0.25, 250ep) & Hyst v3 & 0.5855 & 0.8255 & 0.4969 & 0.7239 & 0.4426 & 0.6448 & 0.6199 & 3/6 & $+0.0681$ & $0.0103$ \\
+\texttt{M5L\_mw} (\texttt{ResEnc-L}, MW+Blob 0.5, 250ep) & Hyst v3 & 0.5994 & 0.8123 & 0.4944 & 0.6798 & 0.4809 & 0.6612 & 0.6213 & 4/6 & $+0.0820$ & $0.0045$ \\
+\texttt{C1\_LowRes} (Global FOV Raw, 250ep) & raw & 0.5702 & 0.8162 & 0.3737 & 0.6010 & 0.4044 & 0.6503 & 0.5693 & 5/6 & $+0.0528$ & $0.2885$ \\
+\texttt{C1\_LowRes} (Global FOV Raw, 250ep) & Hyst v3 & 0.5801 & 0.8149 & 0.5755 & 0.7986 & 0.4372 & 0.6066 & 0.6355 & 5/6 & $+0.0627$ & $0.1244$ \\
+\texttt{M5L\_raw} (250ep) + Pure CC Reranker & prob\_morph & 0.6112 & \textbf{0.8319} & 0.6134 & \textbf{0.8235} & 0.3989 & 0.5355 & 0.6357 & \textbf{6/6} & $+0.0938$ & $0.0227$ \\
+\texttt{M5L\_mw\_500} (\texttt{ResEnc-L}, MW, 500ep) & Hyst v3 & 0.6118 & 0.8143 & 0.5092 & 0.6994 & 0.4536 & 0.6230 & 0.6185 & 5/6 & $+0.0944$ & $0.0019$ \\
+\rowcolor{rowhl}
+\texttt{M5L\_raw\_500} (\texttt{ResEnc-L}, Raw, 500ep) & Hyst v3 & 0.6006 & 0.8149 & 0.5667 & 0.7733 & 0.4645 & 0.6339 & 0.6423 & 5/6 & $+0.0832$ & $0.0059$ \\
+\midrule
+\texttt{ENS(M5L\_raw + M5L\_mw)} (250ep, arith)$^\dagger$ & Hyst v3 & 0.6046 & 0.8218 & 0.6054 & 0.7687 & \textbf{0.4863} & 0.6175 & 0.6507 & 4/6 & $+0.0872$ & $3.8\times 10^{-4}$ \\
+\texttt{ENS(M5L\_raw\_500 + M5L\_mw\_500)} (arith) & Hyst v3 & 0.6132 & 0.8148 & 0.6187 & 0.7914 & 0.4699 & 0.6011 & 0.6515 & 5/6 & $+0.0958$ & $8.0\times 10^{-4}$ \\
+\texttt{ENS(LowRes + L500 + MW500)} (hybrid) & Hyst v3 & 0.5953 & 0.8167 & \textbf{0.6640} & 0.8000 & 0.4536 & 0.5464 & 0.6460 & 5/6 & $+0.0780$ & $0.0067$ \\
+\rowcolor{rowhl}
+\texttt{ENS(LowRes + L500 + MW500 + M3)} (arith) & Hyst v3 & 0.6305 & 0.8191 & 0.6103 & 0.7868 & 0.4536 & 0.5847 & 0.6475 & \textbf{6/6} & $+0.1131$ & $3.9\times 10^{-4}$ \\
+\rowcolor{rowbest}
+\texttt{ENS(L500 + MW500 + M3)} \textbf{(Champion)} & Hyst v3 & \textbf{0.6408} & 0.8143 & 0.6069 & 0.7724 & 0.4809 & 0.6120 & \textbf{0.6546} & 5/6 & $\mathbf{+0.1235}$ & $\mathbf{2.8\times 10^{-5}}$ \\
+\bottomrule
+\end{tabular}%
+}
+\vspace{1pt}
+{\footnotesize $^\dagger$Holds the \#1 mean rank across all 74 evaluated 80-case runs (MeanRank 21.17 vs.\ \texttt{B1} raw 52.83); Champion 95\% paired bootstrap CI for $\Delta$Dice/c is $[+0.0639, +0.1867]$ with 55 wins, 5 ties, and 20 losses across 80 patients.}
+\end{table*}
+
 \subsection{Consensus Fusion and Exact Memoized 3D Hysteresis}
 \label{sec:postproc}
 
@@ -77,34 +120,17 @@ Given $M$ complementary models emitting foreground softmax volumes $\{P^{(m)}\}_
 which preserves mutually agreed detections while sharply suppressing confident hallucinations emitted by a single model.
 
 \paragraph{Metric-Aligned 3D Hysteresis and CC Reranking}
-Fixed thresholding at 0.5 couples false-positive rejection directly to contour shrinkage. Our 3D Hysteresis decoder (\cref{alg:hyst}) decouples core seed confidence $\tau_{\text{seed}}$ from contour growth $\tau_{\text{grow}} \le \tau_{\text{seed}}$, optionally applies one-voxel 3D morphological closing ($c \in \{0,1\}$) prior to six-connected labeling to bridge diagonal tumor cracks, fills internal 3D holes, and filters candidate components by physical volume $V_{\min}$ and axial slice span $z_{\min}$. Across three iterative versions, v2 disabled a flawed default rescue bypass ($\tau_{\text{rescue}}{=}0.85$) that had admitted single-voxel spikes, while v3 introduced multi-slice safety floors on rescue alongside a dominant-mass relative noise floor $\rho$: whenever a scan contains a massive tumor exceeding 50,000\,mm$^3$, tiny rim satellites smaller than $\rho \max_j V_j$ are suppressed without affecting smaller-lesion scans. As an alternative learned decoder, we also evaluate a pure-physics L2-regularized connected-component reranker using strictly probability, morphology, and local CT Hounsfield-unit ring features trained under nested five-fold cross-validation.
-
-\begin{algorithm}[t]
-\caption{Exact Memoized Nested-CV 3D Hysteresis}
-\label{alg:hyst}
-\small
-\begin{algorithmic}[1]
-\Require OOF probability maps $\{P_n\}$, ground truth $\{Y_n\}$, spacings $\{s_n\}$, folds $\{\mathcal{F}_k\}_{k=1}^K$, grid $\mathcal{G}$.
-\For{each scan $n$ in parallel across CPU workers}
-    \State Crop $(P_n, Y_n)$ to the union bounding box of $(Y_n{=}1) \lor (P_n \ge \min \tau_{\text{grow}})$ with margin $\max(1, c_{\max}{+}1)$.
-    \For{each unique $(\tau_{\text{grow}}, c)$ in $\mathcal{G}$}
-        \State $M \gets \mathrm{Close}_c(P_n \ge \tau_{\text{grow}})$; extract 6-conn.\ components $\{C_i\}$.
-        \State Cache per-component $(V_i, z_i, p^{\max}_i, \bar{p}_i, \mathrm{FillHoles}(C_i))$.
-        \For{each configuration $\theta \in \mathcal{G}$ sharing $(\tau_{\text{grow}}, c)$}
-            \State Filter $\{C_i\}$ by $(\tau_{\text{seed}}, \rho, \tau_{\text{rescue}}, V_{\min}, z_{\min}) \to$ key $\mathcal{K}$.
-            \If{$\mathcal{K}$ is not in the per-case memo table}
-                \State Score $\bigcup_{i\in\mathcal{K}} C_i$ via exact \texttt{detect\_lesions}.
-            \EndIf
-        \EndFor
-    \EndFor
-\EndFor
-\For{each held-out outer fold $k = 1,\dots,K$}
-    \State $\theta^*_k \gets \argmin_{\theta \in \mathcal{G}} \mathrm{MeanRank}_6(\theta;\; \bigcup_{j \neq k} \mathcal{F}_j)$ \Comment{Leak-free!}
-    \State Decode $n \in \mathcal{F}_k$ with $\theta^*_k$ and export binary \texttt{uint8} NIfTI.
-\EndFor
-\State Verify pooled nested OOF masks via unmodified \texttt{evaluate.py}.
-\end{algorithmic}
-\end{algorithm}
+Fixed thresholding at 0.5 couples false-positive rejection directly to contour shrinkage. Our 3D Hysteresis decoder (pseudocode in \cref{alg:hyst}, Appendix) decouples core seed confidence $\tau_{\text{seed}}$ from contour growth $\tau_{\text{grow}} \le \tau_{\text{seed}}$, optionally applies one-voxel 3D morphological closing ($c \in \{0,1\}$) prior to six-connected labeling to bridge diagonal tumor cracks, fills internal 3D holes, and filters candidate components by physical volume $V_{\min}$ and axial slice span $z_{\min}$. Across three iterative versions, v2 disabled a flawed default rescue bypass ($\tau_{\text{rescue}}{=}0.85$) that had admitted single-voxel spikes, while v3 introduced multi-slice safety floors on rescue alongside a dominant-mass relative noise floor $\rho$: whenever a scan contains a massive tumor exceeding 50,000\,mm$^3$, tiny rim satellites smaller than $\rho \max_j V_j$ are suppressed without affecting smaller-lesion scans. As an alternative learned decoder, we also evaluate a pure-physics L2-regularized connected-component reranker using strictly probability, morphology, and local CT Hounsfield-unit ring features trained under nested five-fold cross-validation.
 
 \paragraph{Exact Component-Set Memoization}
 Because a 649-configuration v3 grid contains only a handful of distinct $(\tau_{\text{grow}}, c)$ pairs per volume, candidate filtering collapses to roughly twenty-five unique component subsets $\mathcal{K}$ per scan. Memoizing exact \texttt{detect\_lesions} calls by tuple $\mathcal{K}$ achieves roughly an $800\times$ speedup over full-volume disk sweeps—verified bit-for-bit equivalent to naive volumetric filtering in unit tests—enabling exhaustive leak-free five-fold Nested CV across all 80 scans in under two minutes.
+
+\subsection{Training-Free Dual-Paradigm Inference}
+\label{sec:tf_method}
+
+To further improve the frozen specialist ensemble $P_{\text{FS}}$ with \emph{zero retraining}, we add a compact two-track inference module. \textbf{Track~1 (Zero External Weights)} attenuates non-parenchymal HU outliers ($I_{\text{HU}}{<}{-}150$ or ${>}350$\,HU) by $0.05\times$ alongside weighted fusion. \textbf{Track~2 (TA-Approved Frozen Prior)} runs one fast no-mirroring pass of frozen \texttt{AtlasNet}~\cite{li2024abdomenatlas} (194.6\,MB in \texttt{fp16}) to emit a 1.0\,mm liver mask $M_{\text{liv}}$ (4-voxel dilation) and zero-shot lesion prior $P_{\text{FM}}$:
+\begin{equation}
+    \tilde{P}(x) = (1 - \alpha)\,P_{\text{FS}}(x) + \alpha\,P_{\text{FM}}(x) \quad \text{for } x \in M_{\text{liv}},
+    \label{eq:intra_zs}
+\end{equation}
+keeping $\tilde{P}(x){=}P_{\text{FS}}(x)$ outside $M_{\text{liv}}$ so zero extra-hepatic foundation noise is added. During Hysteresis~v5 decoding, components with overlap $|C_i \cap M_{\text{liv}}|/|C_i| < \phi_{\text{liv}}$ are rejected unless exceeding $\tau_{\text{extra}}$; an optional rescue branch admits intra-hepatic micro-candidates ($\ge 20$\,mm$^3$, $\ge 2$ slices) supported by both paradigms. All rules are tuned under the same leak-free outer five-fold Nested CV.

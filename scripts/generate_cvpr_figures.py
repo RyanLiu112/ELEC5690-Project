@@ -83,7 +83,7 @@ def make_fig1_pipeline() -> None:
     # Banner
     ax.text(
         50, 31.4,
-        "100% Pure From-Scratch Multi-Scale Dual-Representation 3D Framework for TriALS Task 1 (Portal-Venous CT Only)",
+        "Two-Stage Multi-Scale Dual-Representation 3D Framework for TriALS Task 1 (Portal-Venous CT Only)",
         ha="center", va="center", fontsize=8.35, fontweight="bold", color=DARK,
     )
 
@@ -127,10 +127,10 @@ def make_fig1_pipeline() -> None:
         fc="#FAF5FF", ec=PURPLE, title_c="#5B21B6",
     )
 
-    # Stage 5: Metric-Aligned 3D Hysteresis v3
+    # Stage 5: Training-Free Dual-Paradigm Decoding (V5)
     box(
-        74.7, 8.8, 14.3, 14.8, "5. 3D Hysteresis v3",
-        "Exact Memoized\nStrict 5-Fold Nested CV\n\n• τ_seed=0.60, τ_grow=0.15\n• 1-vox 3D crack closing\n• V_min=80 mm³, fill holes\n• Rescue bypass disabled\n• Giant-mass floor ρ=0.003",
+        74.7, 8.8, 14.3, 14.8, "5. Training-Free V5",
+        "Exact Memoized 5-Fold CV\n\n• CT-physics HU soft gate\n• Frozen 1mm AtlasNet\n  (φ_liv=0.15, 8% intra-ZS)\n• τ_seed=0.58, τ_grow=0.15\n• V_min=80, 1-vox close\n• 5/5 unanimous folds",
         fc="#FEF2F2", ec=RED, title_c="#991B1B",
     )
 
@@ -159,8 +159,8 @@ def make_fig1_pipeline() -> None:
     ax.add_patch(strip)
     ax.text(
         50, 1.55,
-        "80-Case 5-Fold OOF (vs B1 raw):  Dice/c 0.5174 → 0.6408 (+12.35%, p=2.8e-5)  |  Prec>.5 0.2005 → 0.6640 (3.31× Multi-FOV)  |  Mean6 0.4919 → 0.6546 (+16.27%)  |  LOCO Prec>.5: 25.7×",
-        ha="center", va="center", fontsize=5.3, color="white", fontweight="bold",
+        "80-Case 5-Fold OOF (vs B1 raw):  Stage-1 Mean6 0.4919 → 0.6546 (+16.3%)  |  Stage-2 Training-Free V5: Dice/c 0.6443 · Prec>.5 0.6449 · Prec>0 0.8188 · Mean6 0.6715 (+18.0%)  |  LOCO: 25.7×",
+        ha="center", va="center", fontsize=4.85, color="white", fontweight="bold",
     )
 
     _save(fig, "fig1_pipeline")

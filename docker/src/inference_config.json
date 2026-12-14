@@ -8,6 +8,8 @@
   "fusion": "arith",
   "low_vram": true,
   "use_hysteresis": true,
+  "use_dual_verify": true,
+  "atlas_prior_dir": "/user/atlasnet_prior",
   "models": [
     {
       "dataset_name": "Dataset502_TriALS_Venous_MW",
@@ -41,5 +43,24 @@
     "min_mean_prob": 0.0,
     "close_iters": 1,
     "min_rel_vol_ratio": 0.003
+  },
+  "dual_verify": {
+    "tau_seed": 0.58,
+    "tau_grow": 0.15,
+    "min_volume_mm3": 80.0,
+    "min_z_span": 1,
+    "close_iters": 1,
+    "fill_holes": true,
+    "min_rel_vol_ratio": 0.003,
+    "use_hu_gate": true,
+    "min_liver_overlap": 0.15,
+    "extra_seed_thresh": 1.01,
+    "tau_agree_fs": 1.01,
+    "tau_agree_fm": 1.01,
+    "agree_min_vol_mm3": 20.0,
+    "agree_min_z_span": 2,
+    "unconf_fm_thresh": 0.12,
+    "unconf_seed_delta": 0.0,
+    "intra_fm_grow_alpha": 0.08
   }
 }

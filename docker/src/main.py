@@ -52,6 +52,7 @@ def main() -> None:
 
         t0 = time.time()
         image_np, properties = reader_writer.read_images([input_image_path])
+        properties["source_image_path"] = input_image_path
         print(f"[{idx + 1:03d}/{len(case_ids):03d}] Segmenting {cid}_0000.nii.gz shape={image_np.shape} ...")
 
         pred_labels = model.process_image(image_np, properties)

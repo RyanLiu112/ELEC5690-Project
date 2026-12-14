@@ -3,9 +3,9 @@
 \vspace{-2.0em}
 \begin{minipage}{\textwidth}
 \centering
-\includegraphics[width=0.95\textwidth]{fig/fig1_pipeline.pdf}
-\vspace{8pt}
-\captionof{figure}{\textbf{Overview of our from-scratch multi-scale dual-representation framework for TriALS Task~1.} Trained exclusively on the 80 public portal-venous CT scans without external datasets or pretrained weights, our pipeline pairs raw Hounsfield-unit normalization with a radiologist three-channel multi-window stream under CT physics perturbations, couples large-FOV residual encoders with dust-filtered instance sampling and ROI-scoped convex Blob Loss, fuses multi-scale probabilities, and decodes strictly binary masks via leak-free Nested-CV 3D Hysteresis~v3.}
+\includegraphics[width=0.90\textwidth]{fig/fig1_pipeline.pdf}
+\vspace{6pt}
+\captionof{figure}{\textbf{Overview of our two-stage venous-only framework for TriALS Task~1.} Stage~1 trains pure from-scratch multi-scale dual-representation residual encoders (raw HU + radiologist multi-window CT, dust-filtered instance sampling, convex local-shell Blob Loss) on the 80 venous scans, reaching 0.6546 Mean6 with Hysteresis~v3. Stage~2 adds strictly training-free HU gating, frozen 1.0\,mm \texttt{AtlasNet} liver-overlap gating, and 8\% intra-hepatic calibration to lift all six official metrics simultaneously to \textbf{0.6715} Mean6.}
 \label{fig:pipeline}
 \end{minipage}
 \vspace{0.1em}

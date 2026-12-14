@@ -16,7 +16,8 @@
 \usepackage{tabularx}
 \usepackage{xspace}
 \usepackage{enumitem}
-\setlist[itemize]{noitemsep, topsep=2pt, partopsep=0pt, leftmargin=1.15em}
+\setlist[itemize]{noitemsep, topsep=2.5pt, partopsep=0pt, leftmargin=1.2em}
+\setlist[enumerate]{noitemsep, topsep=2.5pt, partopsep=0pt, leftmargin=1.4em}
 
 \definecolor{rowhl}{RGB}{238,244,255}
 \definecolor{rowbest}{RGB}{224,242,235}
@@ -30,8 +31,19 @@
 \DeclareMathOperator*{\argmax}{arg\,max}
 
 \renewcommand{\paragraph}[1]{\vspace{0.25em}\noindent\textbf{#1.}}
-\setlength{\abovecaptionskip}{3pt}
-\setlength{\belowcaptionskip}{-4pt}
-\setlength{\textfloatsep}{8pt plus 2pt minus 2pt}
-\setlength{\dbltextfloatsep}{9pt plus 2pt minus 2pt}
-\setlength{\floatsep}{6pt plus 2pt minus 2pt}
+\renewcommand{\topfraction}{0.90}
+\renewcommand{\dbltopfraction}{0.88}
+\renewcommand{\textfraction}{0.10}
+\renewcommand{\floatpagefraction}{0.80}
+\renewcommand{\dblfloatpagefraction}{0.78}
+
+% Clean, generous CVPR float and caption spacing (zero negative skips -> zero overlap)
+\captionsetup[figure]{skip=5pt}
+\captionsetup[table]{skip=4pt}
+\setlength{\abovecaptionskip}{5pt plus 1pt minus 1pt}
+\setlength{\belowcaptionskip}{2pt plus 1pt minus 1pt}
+\setlength{\textfloatsep}{10pt plus 2pt minus 2pt}
+\setlength{\dbltextfloatsep}{11pt plus 2pt minus 2pt}
+\setlength{\floatsep}{10pt plus 2pt minus 2pt}
+\setlength{\dblfloatsep}{12pt plus 2pt minus 2pt}
+\setlength{\intextsep}{9pt plus 2pt minus 2pt}

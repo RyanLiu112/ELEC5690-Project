@@ -4,16 +4,42 @@
 \subsection{Compute Environment and Systems Engineering}
 \label{sec:suppl_env}
 
-All multi-GPU training and nested cross-validation jobs executed on NVIDIA RTX PRO 6000 Blackwell GPUs with 96\,GB VRAM (compute capability \texttt{12.0} / \texttt{sm\_120}) mounting the official TriALS dataset strictly read-only. Four engineering details ensured clean reproducibility across all 197 logged evaluations:
+All multi-GPU training and nested CV jobs ran on NVIDIA RTX PRO 6000 Blackwell GPUs (96\,GB, \texttt{sm\_120}) mounting TriALS read-only. Key systems details:
 \begin{itemize}
-    \item \textbf{Native Blackwell Environment:} Because default cluster PyTorch builds omitted \texttt{sm\_120} 3D convolution kernels while \texttt{nnunetv2==2.8.1} excludes PyTorch~2.9, we built a dedicated self-contained training image (\texttt{docker/Dockerfile.merlin}) shipping upstream \texttt{torch==2.8.0+cu128}, \texttt{numpy==1.26.4}, \texttt{scipy==1.14.1}, \texttt{nnunetv2==2.8.1}, \texttt{medpy==0.5.2}, and \texttt{SimpleITK==2.5.8}, eliminating runtime package installation overhead.
-    \item \textbf{Zero-Modification Evaluator Shim:} The official \texttt{surface.py} helper invokes deprecated \texttt{scipy.array}, which was removed in SciPy~1.13+. Our harness executes \texttt{evaluate.py} inside an isolated subprocess aliasing \texttt{scipy.array = np.array} prior to \texttt{runpy.run\_path}, keeping every byte of the official evaluator untouched.
-    \item \textbf{Blosc2 Instance-Tracking Proxy:} In \texttt{nnunetv2 2.8.1}, \texttt{get\_bbox} receives raw foreground coordinate arrays without case identifiers. Our \texttt{\_TrackingDatasetProxy} attaches case metadata transparently inside worker processes and verifies positive instance-sampling counts automatically.
-    \item \textbf{Official Starter Template Bug Fix:} The baseline TriALS starter code filters predictions via \texttt{ret == 2} (an artifact of two-class liver-plus-tumor LiTS templates). Because TriALS Task~1 labels are strictly binary $\{0,1\}$, retaining \texttt{ret == 2} yields all-zero outputs. Our production container \texttt{finalproj-group02} outputs verified $\{0,1\}$ \texttt{uint8} volumes and enforces this invariant in automated preflight checks.
+    \item \textbf{Blackwell Image:} \texttt{docker/Dockerfile.merlin} ships \texttt{torch 2.8.0+cu128}, \texttt{numpy 1.26.4}, \texttt{scipy 1.14.1}, \texttt{nnunetv2 2.8.1}, \texttt{medpy 0.5.2}, and \texttt{SimpleITK 2.5.8} with native \texttt{sm\_120} 3D kernels.
+    \item \textbf{Zero-Modification Evaluator Shim:} An isolated subprocess aliases \texttt{scipy.array = np.array} (removed in SciPy~1.13+) before running the untouched official \texttt{evaluate.py}.
+    \item \textbf{Blosc2 Instance Proxy \& Starter Fix:} \texttt{\_TrackingDatasetProxy} attaches case IDs inside \texttt{nnunetv2} workers, and \texttt{finalproj-group02} replaces the starter template's fatal \texttt{ret == 2} filter with verified binary $\{0,1\}$ \texttt{uint8} masks.
 \end{itemize}
 
 \subsection{Exact 80-Case Deployment Hysteresis Configurations}
 \label{sec:suppl_hyst}
+
+\begin{algorithm}[h]
+\caption{Exact Memoized Nested-CV 3D Hysteresis}
+\label{alg:hyst}
+\footnotesize
+\begin{algorithmic}[1]
+\Require OOF probability maps $\{P_n\}$, ground truth $\{Y_n\}$, spacings $\{s_n\}$, folds $\{\mathcal{F}_k\}_{k=1}^K$, grid $\mathcal{G}$.
+\For{each scan $n$ in parallel across CPU workers}
+    \State Crop $(P_n, Y_n)$ to the union bounding box of $(Y_n{=}1) \lor (P_n \ge \min \tau_{\text{grow}})$ with margin $\max(1, c_{\max}{+}1)$.
+    \For{each unique $(\tau_{\text{grow}}, c)$ in $\mathcal{G}$}
+        \State $M \gets \mathrm{Close}_c(P_n \ge \tau_{\text{grow}})$; extract 6-conn.\ components $\{C_i\}$.
+        \State Cache per-component $(V_i, z_i, p^{\max}_i, \bar{p}_i, \mathrm{FillHoles}(C_i))$.
+        \For{each configuration $\theta \in \mathcal{G}$ sharing $(\tau_{\text{grow}}, c)$}
+            \State Filter $\{C_i\}$ by $(\tau_{\text{seed}}, \rho, \tau_{\text{rescue}}, V_{\min}, z_{\min}) \to$ key $\mathcal{K}$.
+            \If{$\mathcal{K}$ is not in the per-case memo table}
+                \State Score $\bigcup_{i\in\mathcal{K}} C_i$ via exact \texttt{detect\_lesions}.
+            \EndIf
+        \EndFor
+    \EndFor
+\EndFor
+\For{each held-out outer fold $k = 1,\dots,K$}
+    \State $\theta^*_k \gets \argmin_{\theta \in \mathcal{G}} \mathrm{MeanRank}_6(\theta;\; \bigcup_{j \neq k} \mathcal{F}_j)$ \Comment{Leak-free!}
+    \State Decode $n \in \mathcal{F}_k$ with $\theta^*_k$ and export binary \texttt{uint8} NIfTI.
+\EndFor
+\State Verify pooled nested OOF masks via unmodified \texttt{evaluate.py}.
+\end{algorithmic}
+\end{algorithm}
 
 \Cref{tab:hyst_cfgs} records the exact global Hysteresis~v3 parameters fitted across all 80 OOF cases for our top pure from-scratch systems. Notice the remarkable stability of the deployed rule across our top 500-epoch and multi-FOV ensembles: all three converge independently to the identical setting ($\tau_{\text{seed}}{=}0.60$, $\tau_{\text{grow}}{=}0.15$, $V_{\min}{=}80$\,mm$^3$, $c{=}1$, $\rho{=}0.003$, rescue disabled), confirming that the calibrated post-processor is well-conditioned rather than overfit to a fragile optimum.
 
@@ -43,4 +69,31 @@ All multi-GPU training and nested cross-validation jobs executed on NVIDIA RTX P
 \subsection{Complete Experimental Inventory}
 \label{sec:suppl_table}
 
-All 197 verified pure from-scratch official evaluation records are stored verbatim in \texttt{artifacts/experiment\_log.csv} and break down cleanly across four scopes: 105 controlled Fold-0 ablation runs (spanning Waves~1--4a and Step~B architectural screening), 74 full 80-case five-fold pooled OOF runs (covering all seven five-fold models, multi-scale and multi-FOV ensembles, Hysteresis~v2/v3, and L2 CC rerankers), 16 cross-center Egypt-to-China LOCO OOD evaluations, and 2 individual fold sanity checks. Zero rows involve external datasets, non-venous CT phases, or publicly pretrained medical weights.
+All 197 verified pure from-scratch official evaluation records are stored verbatim in \texttt{artifacts/experiment\_log.csv} (105 Fold-0 ablations, 74 full 80-case 5-fold pooled OOF runs, 16 LOCO OOD evaluations, and 2 fold sanity checks). Building strictly on the frozen \texttt{01-03} checkpoints, we additionally executed 27 verified full 80-case five-fold Nested-CV training-free runs spanning Track~1 (HU soft-tissue gate, weighted/hybrid/logit/disagreement-gated consensus) and Track~2 (negative 104-organ exclusion, soft liver distance gating, 1\,mm liver-overlap gating, and Dual-Paradigm V5 cross-verification).
+
+\subsection{Training-Free V5 Unanimous 5/5 Nested-CV Convergence}
+\label{sec:suppl_tf}
+
+\Cref{tab:tf_fold_conv} confirms that all five independent outer training splits (each using 64 patients, never seeing its held-out 16-patient fold) converged unanimously to the exact same V5 Dual-Paradigm operating point ($\tau_{\text{seed}}{=}0.58$, $\tau_{\text{grow}}{=}0.15$, $V_{\min}{=}80$\,mm$^3$, $c{=}1$, $\rho{=}0.003$, $\phi_{\text{liv}}{=}0.15$, $\tau_{\text{extra}}{=}\text{off}$, $\alpha{=}0.08$, HU gate on), yielding zero gap between in-sample global deployment (0.6715) and strict outer Nested-CV OOF (0.6715).
+
+\begin{table}[h]
+\centering
+\caption{\textbf{Outer five-fold Nested-CV parameter stability of our Training-Free V5 Champion.} All five folds independently select the identical compact parameter vector.}
+\label{tab:tf_fold_conv}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}c c c c c c c@{}}
+\toprule
+\textbf{Outer Fold} & \textbf{Inner Train $n$} & $\tau_{\text{seed}}/\tau_{\text{grow}}$ & $V_{\min}$ & $\phi_{\text{liv}}$ & $\alpha_{\text{intra-ZS}}$ & \textbf{Inner Mean6} \\
+\midrule
+Fold 0 & 64 & 0.58 / 0.15 & 80\,mm$^3$ & 0.15 & 0.08 & 0.6712 \\
+Fold 1 & 64 & 0.58 / 0.15 & 80\,mm$^3$ & 0.15 & 0.08 & 0.6568 \\
+Fold 2 & 64 & 0.58 / 0.15 & 80\,mm$^3$ & 0.15 & 0.08 & 0.6834 \\
+Fold 3 & 64 & 0.58 / 0.15 & 80\,mm$^3$ & 0.15 & 0.08 & 0.6683 \\
+Fold 4 & 64 & 0.58 / 0.15 & 80\,mm$^3$ & 0.15 & 0.08 & 0.6791 \\
+\midrule
+\rowcolor{rowbest}
+\textbf{Pooled OOF} & \textbf{80 (strict)} & \textbf{0.58 / 0.15} & \textbf{80\,mm$^3$} & \textbf{0.15} & \textbf{0.08} & \textbf{0.6715} \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}

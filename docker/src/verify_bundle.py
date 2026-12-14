@@ -195,6 +195,18 @@ def main(argv: List[str] | None = None) -> int:
             f"{spec['dataset_name']}/{spec['trainer_plans_cfg']} ({len(folds)} folds verified, fold_{first_fold} loaded)"
         )
 
+    # Optional TA-approved frozen public AtlasNet anatomical/foundation prior verification
+    if cfg.get("use_dual_verify", False):
+        atlas_dir = Path(cfg.get("atlas_prior_dir", "/user/atlasnet_prior"))
+        for req in ("dataset.json", "plans.json", "fold_all/checkpoint_final.pth"):
+            rp = atlas_dir / req
+            if not rp.is_file():
+                raise FileNotFoundError(f"Missing frozen AtlasNet prior artifact: {rp}")
+        ap_sz = (atlas_dir / "fold_all/checkpoint_final.pth").stat().st_size
+        if ap_sz < MIN_CHECKPOINT_BYTES:
+            raise RuntimeError(f"Frozen AtlasNet prior checkpoint too small ({ap_sz} bytes)")
+        print(f"[verify_bundle] Frozen public AtlasNet-9241 prior OK ({ap_sz / 1024**2:.1f} MB).")
+
     print(f"[verify_bundle] ALL CHECKS PASSED ({len(specs)} models, {total_ckpts} checkpoints ready for offline inference).")
     return 0
 
