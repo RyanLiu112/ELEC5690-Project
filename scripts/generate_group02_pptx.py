@@ -165,15 +165,16 @@ def add_textbox(
     tf.vertical_anchor = valign
     tf.margin_left, tf.margin_right, tf.margin_top, tf.margin_bottom = [Inches(m) for m in margin]
     if text:
-        p = tf.paragraphs[0]
-        p.alignment = align
-        r = p.add_run()
-        r.text = text
-        r.font.name = FONT
-        r.font.size = Pt(size)
-        r.font.bold = bold
-        r.font.italic = italic
-        r.font.color.rgb = color
+        for li, line in enumerate(text.split("\n")):
+            p = tf.paragraphs[0] if li == 0 else tf.add_paragraph()
+            p.alignment = align
+            r = p.add_run()
+            r.text = line
+            r.font.name = FONT
+            r.font.size = Pt(size)
+            r.font.bold = bold
+            r.font.italic = italic
+            r.font.color.rgb = color
     return tb
 
 
@@ -284,20 +285,20 @@ def add_header_footer(
     r.font.bold = True
     r.font.color.rgb = WHITE
 
-    # Slide title
+    # Slide title (16.5pt single-line guaranteed — zero overlap with subtitle!)
     title_w = pill_x - 0.50
     add_textbox(
-        slide, 0.42, 1.19, title_w, 0.38,
-        text=title, size=18.5, bold=True, color=HKUST_DARK,
+        slide, 0.42, 1.20, title_w, 0.34,
+        text=title, size=16.5, bold=True, color=HKUST_DARK,
         valign=MSO_ANCHOR.MIDDLE, margin=(0.0, 0.0, 0.0, 0.0),
     )
     if subtitle:
         add_textbox(
             slide, 0.42, 1.56, 9.16, 0.22,
-            text=subtitle, size=9.5, italic=True, color=SLATE_MUTED,
+            text=subtitle, size=9.3, italic=True, color=SLATE_MUTED,
             margin=(0.0, 0.0, 0.0, 0.0),
         )
-        line_y = 1.79
+        line_y = 1.80
     else:
         line_y = 1.62
 
@@ -472,23 +473,23 @@ def build_deck() -> None:
     )
 
     add_textbox(
-        s1, 0.45, 1.72, 9.10, 1.05,
+        s1, 0.45, 1.72, 9.10, 0.85,
         text="Metric-Aligned Multi-Scale Dual-Representation 3D Segmentation\nfor Multi-Center Venous-Phase Liver Lesions",
-        size=21.5, bold=True, color=HKUST_DARK, margin=(0.0, 0.0, 0.0, 0.0),
+        size=19.5, bold=True, color=HKUST_DARK, margin=(0.0, 0.0, 0.0, 0.0),
     )
     add_textbox(
-        s1, 0.45, 2.75, 9.10, 0.38,
+        s1, 0.45, 2.58, 9.10, 0.34,
         text="Runze Liu (Part I · From-Scratch Training)   &   Yuxiao Ye (Part II · Training-Free Enhancement)",
-        size=13.0, bold=True, color=NAVY, margin=(0.0, 0.0, 0.0, 0.0),
+        size=12.8, bold=True, color=NAVY, margin=(0.0, 0.0, 0.0, 0.0),
     )
     add_textbox(
-        s1, 0.45, 3.12, 9.10, 0.28,
+        s1, 0.45, 2.95, 9.10, 0.26,
         text="Department of Electronic & Computer Engineering, HKUST   |   TriALS Task 1 (Portal-Venous CT Only)   |   Dec 15, 2026",
-        size=10.2, color=SLATE, margin=(0.0, 0.0, 0.0, 0.0),
+        size=10.0, color=SLATE, margin=(0.0, 0.0, 0.0, 0.0),
     )
 
     # Full-width clean Figure 1 pipeline preview
-    add_picture_fit(s1, FIG_DIR / "fig1_pipeline.png", 0.42, 3.50, 9.16, 2.86, border=BORDER_LIGHT)
+    add_picture_fit(s1, FIG_DIR / "fig1_pipeline.png", 0.42, 3.36, 9.16, 2.96, border=BORDER_LIGHT)
 
     # Bottom KPI highlight strip (3 crisp pills)
     kpis = [
@@ -559,7 +560,7 @@ def build_deck() -> None:
     s3 = add_blank_slide(prs)
     add_header_footer(
         s3,
-        title="Part I (Train): Dual CT Streams & Instance-Aware Training",
+        title="Part I (Train): Dual Streams & Instance Training",
         badge_text="Part I · Train (Runze)",
         badge_color=NAVY,
         slide_num=3,
@@ -569,15 +570,12 @@ def build_deck() -> None:
     # 3 crisp side-by-side method pillars
     add_card(
         s3, 0.42, 1.92, 2.94, 4.18,
-        title="1. Dual CT Representations + OOD Aug",
-        accent=NAVY, bg=BG_BLUE, title_size=11.2, body_size=9.8,
+        title="1. Dual CT Streams + OOD Aug",
+        accent=NAVY, bg=BG_BLUE, title_size=11.0, body_size=9.8,
         items=[
             ("Raw HU Stream (D501): ", "Foreground-clipped CTNormalization (z-score) — preserves linear HU and stabilizes unseen-scanner OOD drift."),
-            ("Multi-Window Stream (D502): ", "3 radiologist windows scaled to [0,1] via noNorm (zero fold leakage):"),
-            ("  • Liver narrow: ", "[−20, 180] HU (hypodense)"),
-            ("  • Soft tissue: ", "[−160, 240] HU"),
-            ("  • Broad portal: ", "[−300, 500] HU"),
-            ("CT Physics OOD Aug: ", "Random bolus gain/offset, quantum noise, and anisotropic axial blur."),
+            ("Multi-Window Stream (D502): ", "3 radiologist windows scaled to [0,1] via noNorm (zero fold leakage): Liver [−20, 180], Soft [−160, 240], and Broad portal [−300, 500] HU."),
+            ("CT Physics OOD Aug: ", "Random bolus gain/offset, scanner quantum noise, and anisotropic axial blur prior to deep supervision."),
         ],
     )
 
@@ -626,7 +624,7 @@ def build_deck() -> None:
     s4 = add_blank_slide(prs)
     add_header_footer(
         s4,
-        title="Part I (Train): Multi-Scale Backbones & Memoized 3D Hysteresis v3",
+        title="Part I (Train): Backbones & 3D Hysteresis v3",
         badge_text="Part I · Train (Runze)",
         badge_color=NAVY,
         slide_num=4,
@@ -724,7 +722,7 @@ def build_deck() -> None:
     s6 = add_blank_slide(prs)
     add_header_footer(
         s6,
-        title="Part I Results: 74-Run PR Frontier & Controlled Fold-0 Ablations",
+        title="Part I Results: PR Frontier & Fold-0 Ablations",
         badge_text="Part I · Results (Runze)",
         badge_color=NAVY,
         slide_num=6,
@@ -783,7 +781,7 @@ def build_deck() -> None:
     s7 = add_blank_slide(prs)
     add_header_footer(
         s7,
-        title="Part I Results: Center/Size Diagnostics & Zero-Shot LOCO OOD",
+        title="Part I Results: Stratified & Zero-Shot LOCO",
         badge_text="Part I · Results (Runze)",
         badge_color=NAVY,
         slide_num=7,
@@ -858,7 +856,7 @@ def build_deck() -> None:
     s8 = add_blank_slide(prs)
     add_header_footer(
         s8,
-        title="Part II (Training-Free): Residual Error Audit & Anatomical Safety",
+        title="Part II (Training-Free): Error & Safety Audit",
         badge_text="Part II · Training-Free (Yuxiao)",
         badge_color=TEAL,
         slide_num=8,
@@ -888,8 +886,8 @@ def build_deck() -> None:
         ],
     )
 
-    # Right: Crisp cropped Panel (a) of Fig 7 (full 300-DPI!) + Compact Audit Table
-    fig7_left = crop_png_to_bytes(FIG_DIR / "fig7_training_free.png", 0.0, 0.445, 0.0, 1.0)
+    # Right: Crisp cropped Panel (a) of Fig 7 (full 300-DPI, strictly Panel (a)!) + Compact Audit Table
+    fig7_left = crop_png_to_bytes(FIG_DIR / "fig7_training_free.png", 0.0, 0.415, 0.0, 1.0)
     add_picture_fit(s8, fig7_left, 5.02, 1.92, 4.56, 2.95, border=BORDER_LIGHT)
 
     t_aud_headers = ["Anatomical Prior (80 Scans)", "Empty", "GT Cov.", "Cases <90%"]
@@ -925,7 +923,7 @@ def build_deck() -> None:
     s9 = add_blank_slide(prs)
     add_header_footer(
         s9,
-        title="Part II (Training-Free): Dual-Paradigm Decoding (V5) & Offline Packaging",
+        title="Part II (Training-Free): Dual-Paradigm V5",
         badge_text="Part II · Training-Free (Yuxiao)",
         badge_color=TEAL,
         slide_num=9,
@@ -949,20 +947,20 @@ def build_deck() -> None:
     add_rect(s9, 4.30, 1.92, 5.28, 0.07, fill=TEAL, border=None, rounded=False)
     add_textbox(
         s9, 4.42, 2.04, 5.04, 0.28,
-        text="Track 2: TA-Approved Frozen 1.0 mm AtlasNet Prior (V5 Champion)",
-        size=11.4, bold=True, color=TEAL, margin=(0, 0, 0, 0),
+        text="Track 2: Frozen 1.0 mm AtlasNet Prior (V5 Champion)",
+        size=11.0, bold=True, color=TEAL, margin=(0, 0, 0, 0),
     )
     add_textbox(
         s9, 4.42, 2.34, 5.04, 0.26,
         text="Single fast no-mirroring pass (194.6 MB fp16) emits BOTH 1 mm liver mask M_liv (4-vox dilated) & lesion prior P_FM:",
-        size=9.2, italic=True, color=SLATE, margin=(0, 0, 0, 0),
+        size=9.1, italic=True, color=SLATE, margin=(0, 0, 0, 0),
     )
-    # Clean equation box inside Track 2 card
-    add_rect(s9, 4.48, 2.66, 4.92, 0.56, fill=WHITE, border=TEAL, border_pt=0.85, rounded=True, radius=0.12)
+    # Clean single-line equation box inside Track 2 card
+    add_rect(s9, 4.46, 2.70, 4.96, 0.46, fill=WHITE, border=TEAL, border_pt=0.85, rounded=True, radius=0.14)
     add_textbox(
-        s9, 4.54, 2.69, 4.80, 0.50,
-        text="P̃(x) = (1 − α)·P_FS(x) + α·P_FM(x)  for x ∈ M_liv    |    P̃(x) = P_FS(x)  for x ∉ M_liv",
-        size=10.2, bold=True, color=GREEN_DARK, align=PP_ALIGN.CENTER, valign=MSO_ANCHOR.MIDDLE,
+        s9, 4.50, 2.72, 4.88, 0.42,
+        text="P̃(x) = (1−α)P_FS + αP_FM  (x ∈ M_liv)   |   P̃(x) = P_FS  (x ∉ M_liv)",
+        size=9.5, bold=True, color=GREEN_DARK, align=PP_ALIGN.CENTER, valign=MSO_ANCHOR.MIDDLE,
     )
     add_bullets(
         s9, 4.40, 3.30, 5.08, 2.38,
@@ -1002,7 +1000,7 @@ def build_deck() -> None:
     s10 = add_blank_slide(prs)
     add_header_footer(
         s10,
-        title="Part II Results: 80-Case Strict Nested-CV Ablation (0.6546 → 0.6715)",
+        title="Part II Results: 80-Case Nested-CV Ablation",
         badge_text="Part II · Results (Yuxiao)",
         badge_color=TEAL,
         slide_num=10,
@@ -1061,7 +1059,7 @@ def build_deck() -> None:
     s11 = add_blank_slide(prs)
     add_header_footer(
         s11,
-        title="Part II Results: 5/5 Unanimous Stability, Center Gains & Docker Verification",
+        title="Part II Results: 5/5 Stability & Offline Docker",
         badge_text="Part II · Results (Yuxiao)",
         badge_color=TEAL,
         slide_num=11,
