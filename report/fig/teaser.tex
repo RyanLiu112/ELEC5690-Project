@@ -5,7 +5,7 @@
 \centering
 \includegraphics[width=0.90\textwidth]{fig/fig1_pipeline.pdf}
 \vspace{6pt}
-\captionof{figure}{\textbf{Overview of our two-stage venous-only framework for TriALS Task~1.} Stage~1 trains pure from-scratch multi-scale dual-representation residual encoders (raw HU + radiologist multi-window CT, dust-filtered instance sampling, convex local-shell Blob Loss) on the 80 venous scans, reaching 0.6546 Mean6 with Hysteresis~v3. Stage~2 adds strictly training-free HU gating, frozen 1.0\,mm \texttt{AtlasNet} liver-overlap gating, and 8\% intra-hepatic calibration to lift all six official metrics simultaneously to \textbf{0.6715} Mean6.}
+\captionof{figure}{\textbf{Overview of our 100\% pure from-scratch two-stage framework for TriALS Task~1 (zero external data, zero pretrained weights).} Stage~1 trains multi-scale dual-representation residual encoders (raw HU + radiologist multi-window CT, dust-filtered instance sampling, convex local-shell Blob Loss) on the 80 venous scans, reaching 0.6546 Mean6 with Hysteresis~v3. Stage~2 adds strictly training-free CT-physics HU gating and weighted consensus fusion to lift strict precision to 0.6250, any-overlap precision to 0.8088, and Mean6 to \textbf{0.6571}.}
 \label{fig:pipeline}
 \end{minipage}
 \vspace{0.1em}

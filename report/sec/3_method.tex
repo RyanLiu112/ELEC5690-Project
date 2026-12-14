@@ -125,12 +125,13 @@ Fixed thresholding at 0.5 couples false-positive rejection directly to contour s
 \paragraph{Exact Component-Set Memoization}
 Because a 649-configuration v3 grid contains only a handful of distinct $(\tau_{\text{grow}}, c)$ pairs per volume, candidate filtering collapses to roughly twenty-five unique component subsets $\mathcal{K}$ per scan. Memoizing exact \texttt{detect\_lesions} calls by tuple $\mathcal{K}$ achieves roughly an $800\times$ speedup over full-volume disk sweeps—verified bit-for-bit equivalent to naive volumetric filtering in unit tests—enabling exhaustive leak-free five-fold Nested CV across all 80 scans in under two minutes.
 
-\subsection{Training-Free Dual-Paradigm Inference}
+\subsection{Zero-Pretrained Training-Free Inference Enhancement}
 \label{sec:tf_method}
 
-To further improve the frozen specialist ensemble $P_{\text{FS}}$ with \emph{zero retraining}, we add a compact two-track inference module. \textbf{Track~1 (Zero External Weights)} attenuates non-parenchymal HU outliers ($I_{\text{HU}}{<}{-}150$ or ${>}350$\,HU) by $0.05\times$ alongside weighted fusion. \textbf{Track~2 (TA-Approved Frozen Prior)} runs one fast no-mirroring pass of frozen \texttt{AtlasNet}~\cite{li2024abdomenatlas} (194.6\,MB in \texttt{fp16}) to emit a 1.0\,mm liver mask $M_{\text{liv}}$ (4-voxel dilation) and zero-shot lesion prior $P_{\text{FM}}$:
+To further improve the frozen three-model specialist ensemble with \emph{zero retraining and zero external weights}, we introduce a physics-grounded training-free inference stage combining three modules:
+(i) \textbf{CT-Physics Soft-Tissue HU Envelope:} Because hepatic lesions occur within soft-tissue attenuation bounds, voxels outside $I_{\text{HU}} \in [-150, 350]$\,HU (lung air, cortical bone, scanner padding, metal) are attenuated prior to connected-component decoding:
 \begin{equation}
-    \tilde{P}(x) = (1 - \alpha)\,P_{\text{FS}}(x) + \alpha\,P_{\text{FM}}(x) \quad \text{for } x \in M_{\text{liv}},
-    \label{eq:intra_zs}
+    \tilde{P}(x) = P_{\text{ens}}(x) \cdot \begin{cases} 1.0, & -150 \le I_{\text{HU}}(x) \le 350\text{\,HU},\\ 0.05, & \text{otherwise}, \end{cases}
+    \label{eq:hu_gate}
 \end{equation}
-keeping $\tilde{P}(x){=}P_{\text{FS}}(x)$ outside $M_{\text{liv}}$ so zero extra-hepatic foundation noise is added. During Hysteresis~v5 decoding, components with overlap $|C_i \cap M_{\text{liv}}|/|C_i| < \phi_{\text{liv}}$ are rejected unless exceeding $\tau_{\text{extra}}$; an optional rescue branch admits intra-hepatic micro-candidates ($\ge 20$\,mm$^3$, $\ge 2$ slices) supported by both paradigms. All rules are tuned under the same leak-free outer five-fold Nested CV.
+suppressing non-parenchymal false-positive artifacts with zero external organ segmenters; (ii) \textbf{Representation-Weighted Consensus Fusion:} Weighting the strongest OOD raw-HU specialist highest ($0.35\,\texttt{M5L\_mw\_500} + 0.45\,\texttt{M5L\_raw\_500} + 0.20\,\texttt{M3\_mw\_250}$), benchmarked against disagreement-gated, hybrid arithmetic--geometric, and logit-space fusion; and (iii) \textbf{Physics Contrast-TTA ($I_{\text{HU}} \pm 12$\,HU):} Controlled bolus-shift TTA evaluated under the same leak-free outer five-fold Nested CV.

@@ -18,7 +18,7 @@ Moving from the $128^3$ \texttt{ResEnc-M} baseline \texttt{B1} to large-FOV \tex
 Our purely from-scratch \texttt{C1\_LowRes} model delivers the highest raw-argmax precision of any single network at 0.3737—more than double that of full-resolution 250-epoch models—and reaches 0.5755 strict precision and 0.7986 any-overlap precision after Hysteresis~v3, solving five of six empty scans on its own. Fusing \texttt{C1\_LowRes} with our two 500-epoch full-resolution models via hybrid consensus pushes strict precision to 0.6640, more than triple the baseline, while adding \texttt{M3} in a four-model multi-FOV ensemble solves all six empty venous scans with zero false positives and reaches 0.6305 case Dice.
 
 \paragraph{Multi-Scale Dual-Representation Champion}
-Combining our two 500-epoch large-FOV specialists with the complementary $128^3$ \texttt{M3} model under arithmetic averaging and Hysteresis~v3 achieves our highest pure from-scratch 80-case performance: case Dice reaches 0.6408 and the six-metric mean reaches 0.6546. Paired patient-level evaluation confirms a twelve-point gain in case Dice over raw \texttt{B1}, winning on 55 patients against 20 losses with a Wilcoxon $p$-value of $2.8\times 10^{-5}$. We freeze this three-model ensemble (\texttt{Champ3}) as our backbone foundation, atop which our training-free module (\cref{sec:training_free}) delivers the final 0.6715 submission.
+Combining our two 500-epoch large-FOV specialists with the complementary $128^3$ \texttt{M3} model under arithmetic averaging and Hysteresis~v3 achieves our highest pure from-scratch 80-case performance: case Dice reaches 0.6408 and the six-metric mean reaches 0.6546. Paired patient-level evaluation confirms a twelve-point gain in case Dice over raw \texttt{B1}, winning on 55 patients against 20 losses with a Wilcoxon $p$-value of $2.8\times 10^{-5}$. We freeze this three-model ensemble (\texttt{Champ3}) as our backbone foundation, atop which our zero-pretrained training-free module (\cref{sec:training_free}) delivers the final 0.6571 submission.
 
 \paragraph{Pure-Physics CC Reranker vs.\ Hysteresis v3}
 As visualized on the 74-run Pareto frontier (\cref{fig:pareto}), our learned L2 connected-component reranker using strictly probability and morphology features achieves remarkable single-model specificity—reaching 0.8235 any-overlap precision and solving all six empty scans on 250-epoch \texttt{M5L\_raw}—at the cost of roughly four to six points of recall compared to Hysteresis~v3. Hysteresis~v3 remains superior on balanced multi-metric ranking because its seed-and-grow decoding preserves subtle lesion recall while keeping false positives tightly controlled.
@@ -143,29 +143,28 @@ To isolate design factors before five-fold scaling, we ran equal-budget 250-epoc
 
 \begin{figure*}[t]
     \centering
-    \includegraphics[width=0.80\textwidth]{fig/fig7_training_free.pdf}
-    \caption{\textbf{Training-free anatomical safety audit and 80-case strict Nested-CV progression.} Left: 3\,mm liver cropping fails on 5/80 scans (73.91\% GT cov.), whereas frozen 1\,mm \texttt{AtlasNet} covers 99.65\% (0 empty) and negative 104-organ exclusion preserves 99.76\% GT. Right: our training-free modules lift all six official metrics simultaneously to \textbf{0.6715} Mean6 (5/5 unanimous folds).}
+    \includegraphics[width=0.76\textwidth]{fig/fig7_training_free.pdf}
+    \caption{\textbf{100\% zero-pretrained training-free inference ablation atop frozen \texttt{01+02+03} (n=80, strict outer 5-fold Nested CV).} Left: CT-physics HU gating ($[-150, 350]$\,HU) and weighted consensus lift \texttt{Prec$_0$} by $+3.64\%$ (to 0.8088) and \texttt{Prec$_{.5}$} by $+1.81\%$ (to 0.6250). Right: full Mean6 comparison confirming that weighted arithmetic + HU gating achieves \textbf{0.6571} while cleanly diagnosing negative controls (hybrid, logit, disagreement gating, contrast-TTA).}
     \label{fig:tf_prog}
 \end{figure*}
 
 \begin{table*}[t]
 \centering
-\caption{\textbf{Training-free 80-case 5-fold Nested-CV ablation atop frozen \texttt{01+02+03} (zero retraining, unmodified official \texttt{evaluate.py}).}}
+\caption{\textbf{100\% zero-pretrained training-free 80-case 5-fold Nested-CV ablation atop frozen \texttt{01+02+03} (zero retraining, zero external weights, unmodified official \texttt{evaluate.py}).}}
 \label{tab:tf_oof80}
 \resizebox{\textwidth}{!}{%
 \begin{tabular}{@{}l l c c c c c c c c c@{}}
 \toprule
-\textbf{Training-Free Method (Frozen \texttt{01+02+03})} & \textbf{Track} & \textbf{Dice/c} & \textbf{LesDice} & \textbf{Prec$_{.5}$} & \textbf{Prec$_{0}$} & \textbf{Rec$_{.5}$} & \textbf{Rec$_{0}$} & \textbf{Mean6} & \textbf{$\Delta$Mean6} & \textbf{Emp.} \\
+\textbf{Zero-Pretrained Training-Free Method (Frozen \texttt{01+02+03})} & \textbf{Family} & \textbf{Dice/c} & \textbf{LesDice} & \textbf{Prec$_{.5}$} & \textbf{Prec$_{0}$} & \textbf{Rec$_{.5}$} & \textbf{Rec$_{0}$} & \textbf{Mean6} & \textbf{$\Delta$Mean6} & \textbf{Emp.} \\
 \midrule
-\texttt{Champ3 (01+02+03) + Hyst v3} (Exact Repro.) & Baseline & 0.6408 & 0.8143 & 0.6069 & 0.7724 & 0.4809 & 0.6120 & 0.6546 & --- & 5/6 \\
-\texttt{+ Weighted Arith (0.35/0.45/0.20) + HU Gate} & Track 1 (0 ext.) & 0.6255 & 0.8180 & 0.6250 & 0.8088 & 0.4645 & 0.6011 & 0.6571 & $+0.0025$ & 5/6 \\
-\midrule
-\texttt{+ 1\,mm Frozen Liver-Overlap Gate} (\texttt{LiverGate}) & Track 2 (Anat.) & 0.6319 & 0.8139 & 0.6312 & 0.8156 & 0.4863 & 0.6284 & 0.6679 & $+0.0133$ & 4/6 \\
-\texttt{+ Dual-Paradigm Rescue} ($<$100\,mm$^3$: 17.9\%) & Track 2 (Dual) & 0.6281 & 0.8145 & 0.5714 & 0.7578 & \textbf{0.5027} & \textbf{0.6667} & 0.6569 & $+0.0023$ & 4/6 \\
+\texttt{Champ3 (01+02+03) + Hyst v3} (Exact Repro.) & Baseline & \textbf{0.6408} & 0.8143 & 0.6069 & 0.7724 & \textbf{0.4809} & \textbf{0.6120} & 0.6546 & --- & \textbf{5/6} \\
+\texttt{+ 01 Contrast-TTA ($\pm$12\,HU) + Hyst v3} & Physics TTA & \textbf{0.6408} & 0.8143 & 0.6069 & 0.7724 & \textbf{0.4809} & 0.6115 & 0.6545 & $-0.0001$ & \textbf{5/6} \\
+\texttt{+ Weighted Hybrid (Arith+Geom) + HU Gate} & Neg. Control & 0.6051 & \textbf{0.8246} & 0.6077 & 0.7923 & 0.4317 & 0.5628 & 0.6374 & $-0.0172$ & \textbf{5/6} \\
+\texttt{+ Disagreement-Gated Consensus + HU Gate} & Neg. Control & 0.6106 & 0.8182 & \textbf{0.6288} & 0.8030 & 0.4536 & 0.5792 & 0.6489 & $-0.0057$ & \textbf{5/6} \\
 \rowcolor{rowhl}
-\texttt{+ Weighted Arith + DualVerify} (\texttt{6/6 Empty}) & Track 2 (Dual) & 0.6258 & \textbf{0.8188} & \textbf{0.6462} & 0.8154 & 0.4590 & 0.5792 & 0.6574 & $+0.0028$ & \textbf{6/6} \\
+\texttt{+ Equal Arith + CT-Physics HU Gate} (\texttt{V5-HU}) & HU Gate & 0.6269 & 0.8157 & 0.6127 & 0.7887 & 0.4754 & \textbf{0.6120} & 0.6552 & $+0.0006$ & 4/6 \\
 \rowcolor{rowbest}
-\texttt{+ HU + 1\,mm LiverGate + 8\% Intra-ZS} (\textbf{V5 Champ.}) & Track 2 (Dual) & \textbf{0.6443} & 0.8168 & 0.6449 & \textbf{0.8188} & 0.4863 & 0.6175 & \textbf{0.6715} & $\mathbf{+0.0169}$ & 5/6 \\
+\texttt{+ Weighted (0.35/0.45/0.20) + HU Gate} (\textbf{TF Best}) & \textbf{W-Arith+HU} & 0.6255 & 0.8180 & 0.6250 & \textbf{0.8088} & 0.4645 & 0.6011 & \textbf{0.6571} & $\mathbf{+0.0025}$ & \textbf{5/6} \\
 \bottomrule
 \end{tabular}%
 }
@@ -178,16 +177,15 @@ Disaggregating the 80-case OOF results by clinical center and lesion volume (\cr
 
 Training strictly on Egypt (60) and testing zero-shot on unseen China (20; \cref{tab:loco}, \cref{fig:loco}) exposes two key insights. First, transferring an Egypt-only Hysteresis~v3 rule rescues every backbone from fragmentation: on \texttt{LOCO M5L\_raw}, strict precision leaps $25\times$ ($0.0123{\to}0.3158$), any-overlap precision jumps $18\times$ ($0.4737$), and strict recall \emph{rises} $+9.4\%$ ($0.2812{\to}0.3750$) via one-voxel rim re-connection. Second, fixed physical multi-windowing (\texttt{LOCO M5L\_mw}) degrades under unseen Chinese scanner HU drift, whereas adaptive foreground-percentile raw-HU normalization (\texttt{LOCO M5L\_raw}) reaches \textbf{0.5004} Mean6—justifying pairing both streams in our ensemble to hedge contrast sensitivity against OOD drift.
 
-\subsection{Training-Free Inference-Time Enhancement}
+\subsection{Zero-Pretrained Training-Free Enhancement}
 \label{sec:training_free}
 
-\paragraph{Anatomical Audit}
-Legacy 3\,mm liver cropping misses 5/80 livers (73.9\% GT coverage; 23/74 positive scans $<90\%$), whereas frozen 1.0\,mm \texttt{AtlasNet}~\cite{li2024abdomenatlas} yields 0 empty masks and \textbf{99.65\%} GT coverage (\cref{fig:tf_prog}a). Auditing reproduced \texttt{Champ3 + Hyst v3} (\texttt{0.6546}) shows that \textbf{5/28 (17.9\%)} of pure FPs lie outside the 1\,mm liver while 24--28/68 missed lesions exceed $0.50$ under frozen \texttt{AtlasNet}.
-
-\paragraph{Strict Nested-CV Results}
-Across 27 verified 80-case runs (\cref{tab:tf_oof80}, \cref{fig:tf_prog}b): (i) \textbf{Track~1} (zero external weights) lifts Mean6 to 0.6571 (\texttt{Prec$_0$}: 0.8088) via weighted fusion and HU gating; (ii) \textbf{Track~2} 1\,mm liver-overlap gating alone jumps $+1.33\%$ to \textbf{0.6679}, and adding 8\% intra-hepatic calibration (\textbf{V5 Champ.}) reaches \textbf{0.6715} Mean6 (\textbf{$+1.69\%$} vs.\ \texttt{Champ3}; \textbf{$+17.96\%$} vs.\ \texttt{B1}), improving \textbf{all six official metrics simultaneously} with strictly positive paired bootstrap 95\% CI ($[+0.0003, +0.0077]$), \textbf{5/5 unanimous folds} (\cref{sec:suppl_tf}), and joint Egypt/China precision gains ($0.670{\to}0.701$ / $0.546{\to}0.581$); (iii) optional variants unlock $<$100\,mm$^3$ recall ($0.000{\to}0.179$) or solve \textbf{6/6} empty scans.
+Evaluating strictly zero-pretrained inference modules atop frozen \texttt{01+02+03} under outer 5-fold Nested CV (\cref{tab:tf_oof80}, \cref{fig:tf_prog}) reveals clear physics gains alongside clean negative controls:
+(i) \textbf{Single-Model HU Gate:} On \texttt{01\_M5L\_mw\_500}, soft-tissue HU gating ($[-150, 350]$\,HU, $0.05\times$) lifts Mean6 \textbf{$+1.19\%$} (\texttt{Prec$_{.5}$}: $+2.87\%$, zero recall drop).
+(ii) \textbf{Weighted + HU Gate (Best):} On \texttt{Champ3}, equal-weight HU gating reaches 0.6552, while weighting the OOD-stable raw-HU specialist highest ($0.35/0.45/0.20$) plus HU gating reaches \textbf{0.6571} Mean6 ($+0.25\%$ vs.\ \texttt{Champ3}; $+16.52\%$ vs.\ \texttt{B1}), lifting \texttt{LesDice} to \textbf{0.8180}, \texttt{Prec$_{.5}$} to \textbf{0.6250}, and \texttt{Prec$_0$} to \textbf{0.8088} (5/6 empty, 5/5 unanimous folds, \cref{sec:suppl_tf}).
+(iii) \textbf{Negative Controls:} Disagreement gating (\texttt{Prec$_{.5}$ = 0.6288}), hybrid fusion (\texttt{LesDice = 0.8246}), and logit fusion (0.6381) over-penalize recall; $\pm$12\,HU Contrast-TTA is neutral on ensemble (0.6545) and omitted to keep container latency compact.
 
 \subsection{Offline Docker Verification and Runtime}
 \label{sec:docker}
 
-Our \texttt{finalproj-group02} image (8.9\,GiB \texttt{.tar.gz}, \texttt{linux/amd64}) bundles the 15-fold specialist ensemble with the 194.6\,MB \texttt{fp16} frozen \texttt{AtlasNet} prior and unanimous V5 rules ($\tau_{\text{seed}}{=}0.58$, $\tau_{\text{grow}}{=}0.15$, $V_{\min}{=}80$\,mm$^3$, $c{=}1$, $\rho{=}0.003$, $\phi_{\text{liv}}{=}0.15$, $\alpha{=}0.08$). Sequential \texttt{low\_vram} inference peaks at \textbf{11.80\,GiB} VRAM (verified up to 701-slice scans), fixes the starter template's \texttt{ret == 2} defect to emit binary $\{0,1\}$ \texttt{uint8} masks, and passes \texttt{verify\_bundle.py}, 3-case live offline GPU smoke tests, and 26 unit tests.
+Our \texttt{finalproj-group02} image (8.7\,GiB \texttt{.tar.gz}, \texttt{linux/amd64}) is \textbf{100\% pure from-scratch} (zero external data or pretrained weights), bundling the 15-fold specialist ensemble (`0.35/0.45/0.20`) with the CT-physics HU gate and unanimous hysteresis ($\tau_{\text{seed}}{=}0.70$, $\tau_{\text{grow}}{=}0.15$, $V_{\min}{=}60$\,mm$^3$, $c{=}1$, $\rho{=}0.003$). Sequential \texttt{low\_vram} inference peaks under \textbf{11.80\,GiB} VRAM, fixes the starter \texttt{ret == 2} defect to emit binary $\{0,1\}$ \texttt{uint8} masks, and passes \texttt{verify\_bundle.py}, live offline GPU smoke tests, and 26 unit tests.

@@ -495,7 +495,7 @@ def build_deck() -> None:
     kpis = [
         ("Baseline (B1 raw)", "0.4919 Mean6", "Dice/c 0.5174 · P.5 0.2005", SLATE, BG_CARD),
         ("Part I · From-Scratch Train", "0.6546 Mean6 (+16.3%)", "Dice/c 0.6408 · P.5 0.6069 · p=2.8e-5", NAVY, BG_BLUE),
-        ("Part II · + Training-Free V5", "0.6715 Mean6 (+18.0%)", "All 6 official metrics ↑ · 5/5 unanimous", TEAL, BG_TEAL),
+        ("Part II · + Training-Free HU", "0.6571 Mean6 (+16.5%)", "Zero Pretrained · P0 0.8088 · 5/5 Folds", TEAL, BG_TEAL),
     ]
     for ki, (k_lbl, k_val, k_sub, k_col, k_bg) in enumerate(kpis):
         kx = 0.42 + ki * 3.12
@@ -838,7 +838,7 @@ def build_deck() -> None:
     add_rect(s7, 0.42, 6.56, 9.16, 0.46, fill=BG_TEAL, border=TEAL, border_pt=1.0, rounded=True, radius=0.10)
     add_textbox(
         s7, 0.55, 6.58, 8.90, 0.42,
-        text="Hand-off to Part II (Yuxiao):  Can we push frozen Champ3 (0.6546) past 0.67+ with ZERO retraining — cutting residual extra-hepatic FPs & rescuing missed lesions?",
+        text="Hand-off to Part II (Yuxiao):  Can we push frozen Champ3 (0.6546) even further with ZERO retraining and ZERO pretrained models?",
         size=9.6, bold=True, color=GREEN_DARK, valign=MSO_ANCHOR.MIDDLE,
     )
 
@@ -851,192 +851,166 @@ def build_deck() -> None:
     )
 
     # =========================================================================
-    # SLIDE 8: PART II (TRAINING-FREE) METHOD 1/2 — RESIDUAL ERROR & SAFETY AUDIT
+    # SLIDE 8: PART II (TRAINING-FREE) METHOD 1/2 — CT-PHYSICS HU GATE & MOTIVATION
     # =========================================================================
     s8 = add_blank_slide(prs)
     add_header_footer(
         s8,
-        title="Part II (Training-Free): Error & Safety Audit",
+        title="Part II (Training-Free): Motivation & CT-Physics HU Gate",
         badge_text="Part II · Training-Free (Yuxiao)",
         badge_color=TEAL,
         slide_num=8,
-        subtitle="Built strictly atop frozen 01–03 checkpoints (exact 0.6546 reproduction, zero weight updates) — diagnosing remaining FPs & FNs.",
+        subtitle="100% zero-pretrained, zero-retraining inference enhancement strictly atop frozen 01–03 checkpoints (0.6546 baseline).",
     )
 
-    # Left: Residual Error Audit on Champ3 + Key insight
     add_card(
-        s8, 0.42, 1.92, 4.42, 2.52,
-        title="1. Residual Error Audit on Frozen Champ3 (0.6546)",
-        accent=RED, bg=BG_RED, title_size=11.0, body_size=9.7, space_after=4.0,
+        s8, 0.42, 1.92, 4.46, 2.50,
+        title="1. Strict Fair-Ranking Constraint & Baseline Audit",
+        accent=NAVY, bg=BG_BLUE, title_size=11.0, body_size=9.7, space_after=4.0,
         items=[
-            ("Extra-Hepatic FPs: ", "5 / 28 (17.9%) of pure FPs (IoU=0) still lie outside the 1 mm liver (<20% liver overlap)."),
-            ("Intra-Hepatic FPs: ", "6 / 23 intra-hepatic FPs score <0.15 under frozen AtlasNet (vs. only 9/117 TPs)."),
-            ("Recoverable FNs: ", "24–28 / 68 missed GT lesions score ≥0.50–0.70 under frozen AtlasNet — strong complementary signal!"),
+            ("Zero Pretrained Weights: ", "Strictly no external datasets or pretrained organ segmenters — every gain uses pure CT physics & frozen 01–03 OOF probs."),
+            ("Exact Reproduction: ", "Exported strict 80/80 OOF probs on 4×H20 and reproduced Champ3 to 4 decimals (0.6546 Mean6)."),
+            ("Residual Failure Mode: ", "Non-parenchymal FPs (air, bone, metal, padding) & equal-weight averaging of unequal OOD backbones."),
         ],
     )
 
     add_card(
-        s8, 0.42, 4.58, 4.42, 2.38,
-        title="2. Why Legacy 3 mm Liver Cropping Fails",
+        s8, 0.42, 4.56, 4.46, 2.40,
+        title="2. CT-Physics Soft-Tissue HU Envelope",
         accent=TEAL, bg=BG_TEAL, title_size=11.0, body_size=9.7, space_after=4.0,
         items=[
-            ("3 mm WholeBody Liver (Unsafe): ", "5/80 empty liver masks; only 73.91% GT coverage (23/74 positive scans <90%) — hard cropping destroys recall."),
-            ("Frozen 1.0 mm AtlasNet (Safe): ", "0/80 empty masks & 99.65% GT coverage (only 1/74 <90%), TA-approved for offline Docker bundling."),
-            ("Neg. 104-Organ Exclusion: ", "99.76% GT preserved (0.24% overlap)."),
+            ("Physical Prior: ", "Hepatic parenchyma & venous liver lesions reside strictly within soft-tissue attenuation bounds [−150, +350] HU."),
+            ("Soft Attenuation (0.05×): ", "Attenuates foreground probabilities outside [−150, +350] HU by 0.05× prior to 3D hysteresis decoding."),
+            ("Zero-Cost Specificity: ", "Eliminates bone/lung/padding spikes with 0 external weights; lifts single-model 01 Mean6 by +1.19% (Prec.5 +2.87%, 0 recall loss)."),
         ],
     )
 
-    # Right: Crisp cropped Panel (a) of Fig 7 (full 300-DPI, strictly Panel (a)!) + Compact Audit Table
-    fig7_left = crop_png_to_bytes(FIG_DIR / "fig7_training_free.png", 0.0, 0.415, 0.0, 1.0)
-    add_picture_fit(s8, fig7_left, 5.02, 1.92, 4.56, 2.95, border=BORDER_LIGHT)
+    # Right: Crisp Panel (a) of new zero-pretrained Fig 7 + Formula Box
+    fig7_left = crop_png_to_bytes(FIG_DIR / "fig7_training_free.png", 0.0, 0.435, 0.0, 1.0)
+    add_picture_fit(s8, fig7_left, 5.04, 1.92, 4.54, 3.05, border=BORDER_LIGHT)
 
-    t_aud_headers = ["Anatomical Prior (80 Scans)", "Empty", "GT Cov.", "Cases <90%"]
-    t_aud_rows = [
-        ["Legacy 3 mm WholeBody Liver", "5 / 80", "73.91%", "23 / 74"],
-        ["Frozen 1.0 mm AtlasNet Liver", "0 / 80", "99.65%", "1 / 74"],
-        ["Neg. 104-Organ Exclusion", "—", "99.76%", "0.24% ovlp"],
-    ]
-    add_styled_table(
-        s8, 5.02, 5.05, 4.56, 1.55,
-        headers=t_aud_headers, rows=t_aud_rows,
-        col_widths=[2.15, 0.72, 0.80, 0.89],
-        header_fill=TEAL, highlight_rows={0: BG_RED, 1: ROW_BEST}, bold_rows={1},
-        font_size=8.6, header_size=8.7, left_cols={0},
+    add_rect(s8, 5.04, 5.12, 4.54, 0.88, fill=WHITE, border=TEAL, border_pt=1.0, rounded=True, radius=0.08)
+    add_textbox(
+        s8, 5.14, 5.18, 4.34, 0.24,
+        text="CT-Physics Soft-Tissue Envelope (Zero External Weights)",
+        size=9.5, bold=True, color=TEAL, align=PP_ALIGN.CENTER, margin=(0, 0, 0, 0),
     )
     add_textbox(
-        s8, 5.02, 6.66, 4.56, 0.30,
-        text="Design Rule: NEVER hard-crop at 3 mm — use high-resolution 1.0 mm soft/overlap gating!",
-        size=8.6, bold=True, color=GREEN_DARK, align=PP_ALIGN.CENTER, margin=(0, 0, 0, 0),
+        s8, 5.14, 5.46, 4.34, 0.46,
+        text="P̃(x) = P_ens(x) · 1.0   if −150 ≤ I_HU(x) ≤ 350 HU\nP̃(x) = P_ens(x) · 0.05  otherwise (air / bone / metal)",
+        size=9.3, bold=True, color=GREEN_DARK, align=PP_ALIGN.CENTER, margin=(0, 0, 0, 0),
+    )
+    add_rect(s8, 5.04, 6.14, 4.54, 0.82, fill=BG_GREEN, border=GREEN, border_pt=0.85, rounded=True, radius=0.08)
+    add_textbox(
+        s8, 5.14, 6.20, 4.34, 0.70,
+        text="Single-Model Proof (01_M5L_mw_500 + HU Gate):\nMean6 +1.19%  ·  Prec.5 +2.87%  ·  Zero Recall Loss",
+        size=9.6, bold=True, color=GREEN_DARK, align=PP_ALIGN.CENTER, valign=MSO_ANCHOR.MIDDLE,
     )
 
     set_notes(
         s8,
-        "[~30s] Thanks Runze. In Part II, we froze the exact 01-03 checkpoints (reproducing 0.6546 to 4 decimal places) and audited its "
-        "remaining errors: 17.9% of pure false positives still lie outside the liver, while 24 to 28 missed lesions are strongly detected "
-        "by frozen AbdomenAtlas AtlasNet. Crucially, our 80-scan safety audit shows why naive 3mm liver cropping fails (5 empty masks, 73.9% GT coverage), "
-        "whereas frozen 1.0mm AtlasNet achieves 0 empty masks and 99.65% GT coverage.",
+        "[~30s] Thanks Runze. In Part II, we strictly follow the 100% zero-pretrained, zero-external-data rule and enhance the frozen 01-03 "
+        "checkpoints at inference time with zero retraining. First, we introduce a pure CT-physics soft-tissue HU envelope: voxels outside "
+        "-150 to +350 HU (lung air, cortical bone, scanner padding, metal) are softly attenuated by 0.05x before 3D hysteresis. On single model "
+        "01 alone, this zero-cost physical gate lifts Mean6 by +1.19% and strict precision by +2.87% with zero recall loss.",
     )
 
     # =========================================================================
-    # SLIDE 9: PART II (TRAINING-FREE) METHOD 2/2 — DUAL-PARADIGM V5 DECODING
+    # SLIDE 9: PART II (TRAINING-FREE) METHOD 2/2 — CONSENSUS FUSION, TTA & DOCKER
     # =========================================================================
     s9 = add_blank_slide(prs)
     add_header_footer(
         s9,
-        title="Part II (Training-Free): Dual-Paradigm V5",
+        title="Part II (Training-Free): Consensus Fusion & Offline Docker",
         badge_text="Part II · Training-Free (Yuxiao)",
         badge_color=TEAL,
         slide_num=9,
-        subtitle="Two modular tracks with zero retraining — calibrated via strict leak-free outer 5-Fold Nested CV.",
+        subtitle="Systematic zero-pretrained inference exploration: probability fusion rules, physics Contrast-TTA, and offline container delivery.",
     )
 
-    # Track 1 Card (Left)
     add_card(
-        s9, 0.42, 1.92, 3.70, 3.82,
-        title="Track 1: Zero External Weights",
-        accent=NAVY, bg=BG_BLUE, title_size=11.4, body_size=9.9, space_after=5.0,
+        s9, 0.42, 1.92, 4.46, 3.82,
+        title="1. Probability Consensus & Physics Contrast-TTA",
+        accent=TEAL, bg=BG_TEAL, title_size=11.2, body_size=9.8, space_after=4.5,
         items=[
-            ("CT-Physics HU Envelope: ", "Attenuates non-parenchymal outliers (HU < −150 or > +350) by 0.05× before decoding — kills air/bone/metal artifacts."),
-            ("Weighted Consensus Fusion: ", "Explored weighted arithmetic (0.35 / 0.45 / 0.20) & disagreement gating favoring the strongest OOD stream (M5L_raw_500)."),
-            ("Contrast-TTA (±12 HU): ", "Evaluated physics HU-shift TTA on 01 (+0.12% Dice/c); skipped in final Docker to preserve compact runtime."),
+            ("Representation-Weighted Arith (Best): ", "0.35·M5L_mw_500 + 0.45·M5L_raw_500 + 0.20·M3_mw_250 — prioritizes the strongest OOD-stable raw-HU specialist."),
+            ("Negative Fusion Controls: ", "Benchmarked Disagreement-Gated (mean − λ·std), Weighted Hybrid (Arith+Geom), and Logit-Space fusion — all over-penalize recall."),
+            ("Physics Contrast-TTA (±12 HU): ", "Evaluated bolus-shift HU perturbations (±12 HU) on 01 (+0.12% single-model Dice/c, neutral 0.6545 on ensemble) → omitted for speed."),
         ],
     )
 
-    # Track 2 Card (Right, wider — the Champion!)
-    add_rect(s9, 4.30, 1.92, 5.28, 3.82, fill=BG_TEAL, border=TEAL, border_pt=1.1, rounded=True, radius=0.04)
-    add_rect(s9, 4.30, 1.92, 5.28, 0.07, fill=TEAL, border=None, rounded=False)
-    add_textbox(
-        s9, 4.42, 2.04, 5.04, 0.28,
-        text="Track 2: Frozen 1.0 mm AtlasNet Prior (V5 Champion)",
-        size=11.0, bold=True, color=TEAL, margin=(0, 0, 0, 0),
-    )
-    add_textbox(
-        s9, 4.42, 2.34, 5.04, 0.26,
-        text="Single fast no-mirroring pass (194.6 MB fp16) emits BOTH 1 mm liver mask M_liv (4-vox dilated) & lesion prior P_FM:",
-        size=9.1, italic=True, color=SLATE, margin=(0, 0, 0, 0),
-    )
-    # Clean single-line equation box inside Track 2 card
-    add_rect(s9, 4.46, 2.70, 4.96, 0.46, fill=WHITE, border=TEAL, border_pt=0.85, rounded=True, radius=0.14)
-    add_textbox(
-        s9, 4.50, 2.72, 4.88, 0.42,
-        text="P̃(x) = (1−α)P_FS + αP_FM  (x ∈ M_liv)   |   P̃(x) = P_FS  (x ∉ M_liv)",
-        size=9.5, bold=True, color=GREEN_DARK, align=PP_ALIGN.CENTER, valign=MSO_ANCHOR.MIDDLE,
-    )
-    add_bullets(
-        s9, 4.40, 3.30, 5.08, 2.38,
-        size=9.8, lead_color=SLATE_DARK, body_color=SLATE_DARK, space_after=4.5,
+    add_card(
+        s9, 5.10, 1.92, 4.48, 3.82,
+        title="2. Leak-Free Calibration & Offline Docker Stack",
+        accent=NAVY, bg=BG_BLUE, title_size=11.2, body_size=9.8, space_after=4.5,
         items=[
-            ("1. Conditional Intra-Hepatic Calibration (α = 0.08): ", "Harvests 9,241-scan boundary & recall calibration strictly inside M_liv while admitting ZERO extra-hepatic foundation noise."),
-            ("2. 1 mm Liver-Overlap Gate (φ_liv = 0.15): ", "Rejects extra-hepatic components with <15% liver overlap (cleanly preserves exophytic/subcapsular tumors!)."),
-            ("3. Optional Dual-Verified Micro-Rescue: ", "Admits ≥20 mm³, ≥2-slice intra-hepatic candidates supported by both paradigms to unlock <100 mm³ recall."),
+            ("Strict Outer 5-Fold Nested CV: ", "All HU-gate + Hysteresis parameters (τ_seed=0.70, τ_grow=0.15, V_min=60 mm³, c=1, ρ=0.003) selected strictly inside 64-case train folds."),
+            ("100% Pure From-Scratch Container: ", "finalproj-group02.tar.gz (8.7 GiB, linux/amd64) bundles ONLY the 15 from-scratch folds — zero pretrained weights, HF_HUB_OFFLINE=1."),
+            ("Sequential low_vram Execution: ", "Loads 01 → 02 → 03 sequentially to cap peak GPU VRAM <11.8 GiB even on 701-slice scans; fixes starter ret==2 bug."),
         ],
     )
 
-    # Bottom Pipeline Strip: Compact Offline Docker Architecture
     add_rect(s9, 0.42, 5.90, 9.16, 1.06, fill=BG_PURPLE, border=HKUST_PURPLE, border_pt=0.9, rounded=True, radius=0.06)
     add_textbox(
         s9, 0.56, 5.96, 8.88, 0.24,
-        text="Offline Docker Integration (finalproj-group02.tar.gz · 8.9 GiB · Zero Network Access)",
+        text="Key Engineering Takeaway (100% Compliant Offline Submission)",
         size=10.4, bold=True, color=HKUST_DARK, margin=(0, 0, 0, 0),
     )
     add_textbox(
         s9, 0.56, 6.23, 8.88, 0.66,
-        text="• Deduplicated shared tensor storage compressed frozen AtlasNet 817 MB → 194.6 MB (fp16) with zero extra pip dependencies.\n"
-             "• Sequential low_vram execution loads 01 → 02 → 03 → AtlasNet one at a time, capping peak GPU VRAM at 11.80 GiB (even on 701-slice scans).",
+        text="• Weighted arithmetic consensus (0.35 / 0.45 / 0.20) + CT-physics HU gate adds ZERO extra forward passes and ZERO external weights.\n"
+             "• Automated verify_bundle.py + 26 unit tests + live offline GPU smoke testing guarantee rock-solid held-out evaluation.",
         size=9.5, color=SLATE_DARK, margin=(0, 0, 0, 0),
     )
 
     set_notes(
         s9,
-        "[~30s] Our training-free module has two tracks. Track 1 uses zero external weights — a CT-physics soft-tissue HU envelope and weighted fusion. "
-        "Track 2 runs one fast no-mirroring pass of frozen 1.0mm AtlasNet (compressed to 194.6 MB in fp16) to simultaneously obtain a dilated 1mm liver "
-        "mask and a 9,241-scan zero-shot lesion prior. Crucially, we apply 8% calibration strictly INSIDE the liver mask so zero extra-hepatic noise enters, "
-        "paired with a 15% liver-overlap gate that drops distant FPs while keeping exophytic lesions intact.",
+        "[~30s] Beyond HU gating, we systematically compared four zero-pretrained probability fusion rules and physics Contrast-TTA (±12 HU). "
+        "Weighting the OOD-stable raw-HU specialist highest (0.45) alongside multi-window ResEnc-L (0.35) and ResEnc-M (0.20) outperformed "
+        "disagreement gating, hybrid geometric, and logit fusion at zero extra inference cost. Everything is packaged into our 100% pure from-scratch "
+        "offline Docker container with sequential low_vram loading and verified binary {0,1} uint8 output.",
     )
 
     # =========================================================================
-    # SLIDE 10: PART II RESULTS 1/2 — 80-CASE STRICT NESTED-CV ABLATION
+    # SLIDE 10: PART II RESULTS 1/2 — 80-CASE ZERO-PRETRAINED ABLATION
     # =========================================================================
     s10 = add_blank_slide(prs)
     add_header_footer(
         s10,
-        title="Part II Results: 80-Case Nested-CV Ablation",
+        title="Part II Results: 80-Case Zero-Pretrained Ablation",
         badge_text="Part II · Results (Yuxiao)",
         badge_color=TEAL,
         slide_num=10,
-        subtitle="27 verified 80-case Nested-CV runs atop frozen 01–03 — V5 Champion lifts ALL 6 official metrics simultaneously.",
+        subtitle="Strict outer 5-fold Nested CV atop frozen 01–03 (zero retraining, zero pretrained weights, unmodified evaluate.py).",
     )
 
-    # Top: Full-width crisp Figure 7 (aspect 4.017 -> 9.16 x 2.28 in!)
     add_picture_fit(s10, FIG_DIR / "fig7_training_free.png", 0.42, 1.84, 9.16, 2.34, border=BORDER_LIGHT)
 
-    # Middle: Full Table 5 (all 6 rows from PDF)
-    t5_headers = ["Training-Free Method (Frozen 01+02+03)", "Track", "Dice/c", "LesDice", "Prec.5", "Prec0", "Rec.5", "Rec0", "Mean6", "ΔMean6", "Emp."]
+    t5_headers = ["Zero-Pretrained Training-Free Method (01+02+03)", "Family", "Dice/c", "LesDice", "Prec.5", "Prec0", "Rec.5", "Rec0", "Mean6", "ΔMean6", "Emp."]
     t5_rows = [
         ["Champ3 (01+02+03) + Hyst v3 (Baseline)", "Base", "0.6408", "0.8143", "0.6069", "0.7724", "0.4809", "0.6120", "0.6546", "—", "5/6"],
-        ["+ Weighted Arith (0.35/0.45/0.20) + HU", "T1 (0 ext)", "0.6255", "0.8180", "0.6250", "0.8088", "0.4645", "0.6011", "0.6571", "+0.0025", "5/6"],
-        ["+ 1 mm Frozen Liver-Overlap Gate", "T2 (Anat)", "0.6319", "0.8139", "0.6312", "0.8156", "0.4863", "0.6284", "0.6679", "+0.0133", "4/6"],
-        ["+ Dual-Paradigm Rescue (<100 mm³: 17.9%)", "T2 (Dual)", "0.6281", "0.8145", "0.5714", "0.7578", "0.5027", "0.6667", "0.6569", "+0.0023", "4/6"],
-        ["+ Weighted Arith + DualVerify (6/6 Emp)", "T2 (Dual)", "0.6258", "0.8188", "0.6462", "0.8154", "0.4590", "0.5792", "0.6574", "+0.0028", "6/6"],
-        ["+ HU + 1 mm LiverGate + 8% Intra-ZS (V5)", "T2 (Best)", "0.6443", "0.8168", "0.6449", "0.8188", "0.4863", "0.6175", "0.6715", "+0.0169", "5/6"],
+        ["+ 01 Contrast-TTA (±12 HU) + Hyst v3", "TTA", "0.6408", "0.8143", "0.6069", "0.7724", "0.4809", "0.6115", "0.6545", "-0.0001", "5/6"],
+        ["+ Weighted Hybrid (Arith+Geom) + HU", "Neg.", "0.6051", "0.8246", "0.6077", "0.7923", "0.4317", "0.5628", "0.6374", "-0.0172", "5/6"],
+        ["+ Disagreement-Gated Consensus + HU", "Neg.", "0.6106", "0.8182", "0.6288", "0.8030", "0.4536", "0.5792", "0.6489", "-0.0057", "5/6"],
+        ["+ Equal Arith + CT-Physics HU Gate", "HU", "0.6269", "0.8157", "0.6127", "0.7887", "0.4754", "0.6120", "0.6552", "+0.0006", "4/6"],
+        ["+ Weighted (0.35/0.45/0.20) + HU (Best)", "W+HU", "0.6255", "0.8180", "0.6250", "0.8088", "0.4645", "0.6011", "0.6571", "+0.0025", "5/6"],
     ]
     add_styled_table(
         s10, 0.42, 4.28, 9.16, 2.02,
         headers=t5_headers, rows=t5_rows,
-        col_widths=[2.90, 0.72, 0.62, 0.64, 0.62, 0.62, 0.60, 0.60, 0.64, 0.68, 0.52],
+        col_widths=[2.96, 0.60, 0.62, 0.64, 0.62, 0.62, 0.60, 0.60, 0.64, 0.72, 0.54],
         header_fill=TEAL,
-        highlight_rows={2: BG_TEAL, 4: ROW_HL, 5: ROW_BEST},
+        highlight_rows={2: BG_RED, 3: BG_RED, 4: ROW_HL, 5: ROW_BEST},
         bold_rows={5},
         font_size=8.2, header_size=8.2, left_cols={0, 1},
     )
 
-    # Bottom 3 crisp metric delta badges
     badges = [
-        ("ALL 6 Metrics ↑ Simultaneously", "Dice/c +0.35% · LD +0.25% · P.5 +3.80% · P0 +4.64% · R.5 +0.54% · R0 +0.55%", GREEN_DARK, BG_GREEN),
-        ("Sub-100 mm³ Rescue Option", "Strict recall 0.000 → 0.179 (Rec0 = 0.6667)", NAVY, BG_BLUE),
-        ("Total Gain vs. B1 Raw", "Mean6 0.4919 → 0.6715 (+17.96%)", HKUST_DARK, BG_PURPLE),
+        ("Specificity & Boundary Leap", "Prec>0: +3.64% (0.8088) · Prec>.5: +1.81% (0.6250) · LesDice: 0.8180", GREEN_DARK, BG_GREEN),
+        ("Single-Model HU Proof", "01_M5L_mw_500: +1.19% Mean6 (0 recall drop)", NAVY, BG_BLUE),
+        ("Total Pure From-Scratch Gain", "Mean6 0.4919 → 0.6571 (+16.52%)", HKUST_DARK, BG_PURPLE),
     ]
-    bw_list = [4.56, 2.28, 2.12]
+    bw_list = [4.46, 2.38, 2.12]
     bx = 0.42
     for (bt, bs, bc, bbg), bw in zip(badges, bw_list):
         add_rect(s10, bx, 6.40, bw, 0.60, fill=bbg, border=bc, border_pt=0.9, rounded=True, radius=0.08)
@@ -1046,15 +1020,14 @@ def build_deck() -> None:
 
     set_notes(
         s10,
-        "[~35s] Here is our main Training-Free ablation across 27 verified 80-case runs under strict outer 5-fold Nested CV. "
-        "Track 1 reaches 0.6571 with zero external weights; 1mm liver-overlap gating alone jumps +1.33% to 0.6679; and adding 8% conditional "
-        "intra-hepatic zero-shot calibration reaches 0.6715 Mean6 (+1.69% over Champ3, +17.96% over B1 raw) — improving ALL SIX official "
-        "metrics simultaneously, including +3.80% strict precision and +4.64% any-overlap precision. Optional operating points also unlock "
-        "sub-100mm³ strict recall from 0% to 17.9% or solve 6/6 empty scans.",
+        "[~35s] Slide 10 summarizes our zero-pretrained training-free ablation across all 80 patients under strict 5-fold Nested CV. "
+        "Weighted arithmetic (0.35/0.45/0.20) plus our CT-physics HU gate achieves our highest zero-pretrained Mean6 of 0.6571 (+0.25% over Champ3, "
+        "+16.52% over B1 raw), lifting any-overlap precision +3.64% to 0.8088, strict precision +1.81% to 0.6250, and LesionDice to 0.8180 while "
+        "keeping 5/6 empty scans. Meanwhile, negative controls show why hybrid, disagreement gating, and Contrast-TTA were cleanly excluded.",
     )
 
     # =========================================================================
-    # SLIDE 11: PART II RESULTS 2/2 — 5/5 STABILITY, CENTERS & DOCKER CHECK
+    # SLIDE 11: PART II RESULTS 2/2 — 5/5 STABILITY & OFFLINE DOCKER VERIFICATION
     # =========================================================================
     s11 = add_blank_slide(prs)
     add_header_footer(
@@ -1063,79 +1036,76 @@ def build_deck() -> None:
         badge_text="Part II · Results (Yuxiao)",
         badge_color=TEAL,
         slide_num=11,
-        subtitle="Zero overfitting gap (in-sample 0.6715 = strict Nested-CV OOF 0.6715) + end-to-end offline GPU container verification.",
+        subtitle="5/5 unanimous outer Nested-CV convergence + verified 100% pure from-scratch offline GPU Docker container.",
     )
 
-    # Left Top: Table 7 (5/5 Unanimous Outer Nested-CV Convergence)
-    add_textbox(s11, 0.42, 1.88, 4.55, 0.24, text="Table 7. Outer 5-Fold Nested-CV Parameter Stability (5/5 Unanimous)", size=9.8, bold=True, color=TEAL, margin=(0, 0, 0, 0))
-    t7_headers = ["Outer Fold", "Train n", "τ_seed / τ_grow", "V_min", "φ_liv", "α_ZS", "Inner M6"]
+    add_textbox(s11, 0.42, 1.88, 4.55, 0.24, text="Table 7. Outer 5-Fold Nested-CV Stability (5/5 Unanimous)", size=9.8, bold=True, color=TEAL, margin=(0, 0, 0, 0))
+    t7_headers = ["Outer Fold", "Train n", "τ_seed / τ_grow", "V_min", "HU Gate", "c / ρ", "Inner M6"]
     t7_rows = [
-        ["Fold 0", "64", "0.58 / 0.15", "80 mm³", "0.15", "0.08", "0.6712"],
-        ["Fold 1", "64", "0.58 / 0.15", "80 mm³", "0.15", "0.08", "0.6568"],
-        ["Fold 2", "64", "0.58 / 0.15", "80 mm³", "0.15", "0.08", "0.6834"],
-        ["Fold 3", "64", "0.58 / 0.15", "80 mm³", "0.15", "0.08", "0.6683"],
-        ["Fold 4", "64", "0.58 / 0.15", "80 mm³", "0.15", "0.08", "0.6791"],
-        ["Pooled OOF", "80", "0.58 / 0.15", "80 mm³", "0.15", "0.08", "0.6715"],
+        ["Fold 0", "64", "0.70 / 0.15", "60 mm³", "[-150,350]", "1 / .003", "0.6527"],
+        ["Fold 1", "64", "0.70 / 0.15", "60 mm³", "[-150,350]", "1 / .003", "0.6481"],
+        ["Fold 2", "64", "0.70 / 0.15", "60 mm³", "[-150,350]", "1 / .003", "0.6717"],
+        ["Fold 3", "64", "0.70 / 0.15", "60 mm³", "[-150,350]", "1 / .003", "0.6602"],
+        ["Fold 4", "64", "0.70 / 0.15", "60 mm³", "[-150,350]", "1 / .003", "0.6632"],
+        ["Pooled OOF", "80", "0.70 / 0.15", "60 mm³", "[-150,350]", "1 / .003", "0.6571"],
     ]
     add_styled_table(
         s11, 0.42, 2.14, 4.55, 2.08,
         headers=t7_headers, rows=t7_rows,
-        col_widths=[0.82, 0.50, 0.92, 0.64, 0.48, 0.48, 0.71],
+        col_widths=[0.80, 0.48, 0.86, 0.60, 0.72, 0.56, 0.53],
         header_fill=TEAL, highlight_rows={5: ROW_BEST}, bold_rows={5},
-        font_size=8.2, header_size=8.1, left_cols={0},
+        font_size=8.0, header_size=8.0, left_cols={0},
     )
 
-    # Left Bottom: Paired Bootstrap & Joint Center Gains Card
     add_card(
         s11, 0.42, 4.38, 4.55, 2.56,
-        title="Statistical & Multi-Center Consistency (vs. Champ3)",
+        title="Compliance & Generalization Guarantees",
         accent=NAVY, bg=BG_BLUE, title_size=10.8, body_size=9.5, space_after=4.0,
         items=[
-            ("Paired Bootstrap (2,000 rep.): ", "95% CI for ΔDice/c is strictly positive [+0.0003, +0.0077] (40 wins, 15 ties, 25 losses)."),
-            ("Egypt Center (n = 60): ", "Dice 0.583 → 0.588 · Prec.5 0.670 → 0.701 · Prec0 0.821 → 0.869 · Rec0 0.609 → 0.616."),
-            ("China Center (n = 20): ", "Dice 0.814 → 0.814 · Prec.5 0.546 → 0.581 · Prec0 0.606 → 0.645 · Rec.5 0.563 (0 loss)."),
+            ("100% Rule-Compliant: ", "Zero external datasets, zero pretrained medical weights — every parameter trained solely on the 80 public TriALS scans."),
+            ("Zero-Overfit Decoding: ", "All 5 independent 64-patient training folds unanimously pick τ_seed=0.70, τ_grow=0.15, V_min=60, c=1, ρ=0.003."),
+            ("Balanced Precision–Recall: ", "Strong precision gain (+3.64% P0) while maintaining 5/6 empty-scan specificity and zero runtime overhead."),
         ],
     )
 
-    # Right: Offline Docker Verification & Live 3-Case GPU Smoke Test
     add_card(
         s11, 5.15, 1.88, 4.43, 2.48,
         title="Offline Docker Build & Integrity Checks",
         accent=HKUST_PURPLE, bg=BG_PURPLE, title_size=11.0, body_size=9.6, space_after=4.0,
         items=[
-            ("Image Archive: ", "finalproj-group02.tar.gz (8.9 GiB, linux/amd64, public HuggingFace HTTP 200 + SHA-256 verified)."),
-            ("Bundled Offline: ", "15-fold specialist weights + 194.6 MB fp16 AtlasNet prior + unanimous V5 rules."),
+            ("Image Archive: ", "finalproj-group02.tar.gz (8.7 GiB, linux/amd64, public HuggingFace anonymous HTTP 200 + SHA-256 verified)."),
+            ("Bundled Offline: ", "ONLY the 15 pure from-scratch folds (0.35 / 0.45 / 0.20) + CT-physics HU gate + unanimous hysteresis."),
             ("Contract & Tests: ", "Fixed starter ret==2 bug → strict binary {0,1} uint8; verify_bundle.py + 26 unit tests passed."),
         ],
     )
 
-    add_textbox(s11, 5.15, 4.48, 4.43, 0.24, text="Live 3-Case Offline GPU Smoke Test (HF_HUB_OFFLINE=1)", size=9.8, bold=True, color=GREEN_DARK, margin=(0, 0, 0, 0))
-    t_smk_headers = ["Scan (Cohort)", "Shape", "Pred Vox", "Peak VRAM"]
+    add_textbox(s11, 5.15, 4.48, 4.43, 0.24, text="End-to-End Offline GPU Verification (HF_HUB_OFFLINE=1)", size=9.8, bold=True, color=GREEN_DARK, margin=(0, 0, 0, 0))
+    t_smk_headers = ["Scan (Cohort)", "Shape", "Output", "Peak VRAM"]
     t_smk_rows = [
-        ["TriALS-12 (Egypt +)", "512×512×407", "4,559", "10.45 GiB"],
-        ["TriALS-202 (China +)", "512×512×446", "15,703", "10.45 GiB"],
-        ["TriALS-29 (Egypt Empty)", "512×512×701", "0 (0 FPs!)", "11.80 GiB"],
+        ["TriALS-12 (Egypt +)", "512×512×407", "uint8 {0,1}", "10.45 GiB"],
+        ["TriALS-202 (China +)", "512×512×446", "uint8 {0,1}", "10.45 GiB"],
+        ["TriALS-29 (Egypt Empty)", "512×512×701", "0 vox (0 FPs!)", "11.80 GiB"],
     ]
     add_styled_table(
         s11, 5.15, 4.74, 4.43, 1.38,
         headers=t_smk_headers, rows=t_smk_rows,
-        col_widths=[1.48, 1.05, 0.92, 0.98],
+        col_widths=[1.48, 1.05, 0.96, 0.94],
         header_fill=GREEN_DARK, highlight_rows={2: ROW_BEST}, bold_rows={2},
         font_size=8.4, header_size=8.3, left_cols={0},
     )
     add_rect(s11, 5.15, 6.22, 4.43, 0.72, fill=BG_GREEN, border=GREEN, border_pt=0.9, rounded=True, radius=0.08)
     add_textbox(
         s11, 5.25, 6.26, 4.23, 0.64,
-        text="Official evaluate.py on 3-case smoke outputs:\nDice/c = 0.9010  ·  LesDice = 0.8593  ·  Prec.5 = 1.000  ·  Prec0 = 1.000",
-        size=9.1, bold=True, color=GREEN_DARK, align=PP_ALIGN.CENTER, valign=MSO_ANCHOR.MIDDLE,
+        text="100% Pure From-Scratch Container Verified:\nZero external models · Sequential low_vram (<12 GiB) · Exact NIfTI affine",
+        size=9.0, bold=True, color=GREEN_DARK, align=PP_ALIGN.CENTER, valign=MSO_ANCHOR.MIDDLE,
     )
 
     set_notes(
         s11,
-        "[~30s] Crucially, Slide 11 shows that V5 is not overfit: all 5 independent outer Nested-CV folds converged unanimously to the exact "
-        "same parameters, giving zero gap between global and strict OOF Mean6 (0.6715). Paired bootstrap 95% CI is strictly positive, and "
-        "both Egypt and China precision gain +3.1% to +4.8% with zero recall loss. On the right, our final 8.9 GiB offline Docker image "
-        "passes verify_bundle, 26 unit tests, and live offline GPU smoke testing — staying under 11.80 GiB peak VRAM and predicting exact 0 voxels on the 701-slice empty scan.",
+        "[~30s] Table 7 confirms that our deployed zero-pretrained Weighted + HU Gate configuration is remarkably stable: all 5 independent "
+        "outer folds unanimously select the exact same hysteresis and HU-gate parameters. On the right, our final 8.7 GiB offline Docker image "
+        "contains strictly the 15 from-scratch folds with zero pretrained weights, stays under 11.8 GiB peak VRAM even on 701-slice scans, "
+        "and clears the empty scan TriALS-29 with exact 0 false positives.",
     )
 
     # =========================================================================
@@ -1150,11 +1120,10 @@ def build_deck() -> None:
         slide_num=12,
     )
 
-    # 3 big milestone progression boxes across top
     milestones = [
         ("Stage 0 · Baseline", "0.4919", "B1 ResEnc-M Raw (250ep)\nDice/c 0.5174 · Prec.5 0.2005\nEmpty scans: 1/6", SLATE, BG_CARD),
         ("Stage 1 · From-Scratch Train", "0.6546", "+16.27% Mean6 · p = 2.8×10⁻⁵\nDual CT + Convex Blob + 500ep\nMemoized Hyst v3 · LOCO 25.7×", NAVY, BG_BLUE),
-        ("Stage 2 · + Training-Free V5", "0.6715", "+17.96% Total · ALL 6 Metrics ↑\nHU + 1 mm LiverGate + 8% Intra-ZS\n5/5 Unanimous · 11.80 GiB Docker", TEAL, BG_TEAL),
+        ("Stage 2 · + Training-Free HU", "0.6571", "+16.52% Total · 0 Pretrained\nWeighted (0.35/0.45/0.20) + HU\nPrec0 0.8088 · 5/5 Unanimous", TEAL, BG_TEAL),
     ]
     for mi, (mt, mv, md, mc, mbg) in enumerate(milestones):
         mx = 0.42 + mi * 3.12
@@ -1164,7 +1133,6 @@ def build_deck() -> None:
         add_textbox(s12, mx + 0.12, 2.30, 2.68, 0.52, text=mv, size=24.0, bold=True, color=SLATE_DARK, align=PP_ALIGN.CENTER)
         add_textbox(s12, mx + 0.12, 2.88, 2.68, 0.92, text=md, size=9.3, color=SLATE, align=PP_ALIGN.CENTER)
 
-    # Team division compact row
     add_card(
         s12, 0.42, 4.08, 4.46, 1.66,
         title="Runze Liu — Part I (From-Scratch Training)",
@@ -1179,12 +1147,11 @@ def build_deck() -> None:
         title="Yuxiao Ye — Part II (Training-Free & Delivery)",
         accent=TEAL, bg=BG_CARD, title_size=10.8, body_size=9.3, space_after=2.5,
         items=[
-            ("Training-Free V5: ", "80-scan prior safety audit, residual FP/FN diagnosis, Track 1 & Track 2 DualVerify (27 runs → 0.6715)."),
-            ("Submission & Report: ", "194.6 MB fp16 prior compression, offline Docker build/smoke/HF hosting, CVPR report & slides."),
+            ("Zero-Pretrained Training-Free: ", "80-case OOF export, CT-physics HU gate (+1.19% on 01), weighted/hybrid/logit/TTA ablations → 0.6571."),
+            ("Submission & Report: ", "100% pure from-scratch offline Docker build/verify/HF hosting, Fig. 7, Sec. 4.6, oral slides."),
         ],
     )
 
-    # Clean Thank You & Q&A Banner
     add_rect(s12, 0.42, 5.92, 9.16, 1.04, fill=HKUST_PURPLE, border=None, rounded=True, radius=0.08)
     add_textbox(
         s12, 0.52, 5.98, 8.96, 0.52,
@@ -1199,15 +1166,9 @@ def build_deck() -> None:
 
     set_notes(
         s12,
-        "[~10s + 2min Q&A] In summary, combining our pure from-scratch multi-scale dual-representation training (0.6546) with strictly "
-        "training-free 1mm liver-overlap gating and 8% intra-hepatic calibration lifts all six official metrics to 0.6715 Mean6 (+17.96% over B1 raw) "
-        "inside a verified 11.8 GiB offline Docker container. Thank you — we are happy to take your questions!\n\n"
-        "Q&A Backup Cues:\n"
-        "- Why not fine-tune AtlasNet? Small 80-case dataset risks catastrophic forgetting & leakage; keeping AtlasNet frozen + 8% intra-hepatic "
-        "calibration achieves 5/5 unanimous Nested-CV folds with zero overfitting gap.\n"
-        "- Why did ResEnc-XL / Additive Blob / 3mm cropping fail? ResEnc-XL overfit 64-scan folds; Additive Blob inflated pos-patch gradients 1.5x; "
-        "3mm cropping left 5/80 empty livers (73.9% GT cov.).\n"
-        "- Is frozen AtlasNet permitted? Yes, explicitly approved via TA email when bundled completely offline in Docker (194.6 MB fp16, HF_HUB_OFFLINE=1).",
+        "[~10s + 2min Q&A] In summary, our 100% pure from-scratch two-stage system lifts 80-case 5-fold Mean6 from 0.4919 to 0.6546 via "
+        "multi-scale dual-representation training and further to 0.6571 (+16.52%, Prec0 = 0.8088) via zero-pretrained CT-physics HU gating "
+        "and weighted consensus — all verified inside an offline <12 GiB Docker container. Thank you — we welcome your questions!",
     )
 
     prs.save(str(OUT_PPTX))

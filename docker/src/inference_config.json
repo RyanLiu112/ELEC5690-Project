@@ -9,51 +9,50 @@
   "low_vram": true,
   "use_hysteresis": true,
   "use_dual_verify": true,
-  "atlas_prior_dir": "/user/atlasnet_prior",
   "models": [
     {
       "dataset_name": "Dataset502_TriALS_Venous_MW",
       "trainer_plans_cfg": "nnUNetTrainer_TriALS_InstVolBlob_500ep__nnUNetResEncUNetLPlans__3d_fullres",
       "input_mode": "multiwindow",
-      "weight": 1.0
+      "weight": 0.35
     },
     {
       "dataset_name": "Dataset501_TriALS_Venous",
       "trainer_plans_cfg": "nnUNetTrainer_TriALS_InstVolRaw_500ep__nnUNetResEncUNetLPlans__3d_fullres",
       "input_mode": "raw",
-      "weight": 1.0
+      "weight": 0.45
     },
     {
       "dataset_name": "Dataset502_TriALS_Venous_MW",
       "trainer_plans_cfg": "nnUNetTrainer_TriALS_InstVolBlob_250ep__nnUNetResEncUNetMPlans__3d_fullres",
       "input_mode": "multiwindow",
-      "weight": 1.0
+      "weight": 0.20
     }
   ],
   "hysteresis": {
-    "tau_seed": 0.6,
+    "tau_seed": 0.7,
     "tau_grow": 0.15,
     "min_z_span": 1,
-    "min_volume_mm3": 80.0,
+    "min_volume_mm3": 60.0,
     "fill_holes": true,
     "high_conf_rescue": 1.01,
-    "rescue_min_vol_mm3": 0.0,
-    "rescue_min_z_span": 1,
+    "rescue_min_vol_mm3": 20.0,
+    "rescue_min_z_span": 2,
     "min_seed_voxels": 1,
     "min_mean_prob": 0.0,
     "close_iters": 1,
     "min_rel_vol_ratio": 0.003
   },
   "dual_verify": {
-    "tau_seed": 0.58,
+    "tau_seed": 0.7,
     "tau_grow": 0.15,
-    "min_volume_mm3": 80.0,
+    "min_volume_mm3": 60.0,
     "min_z_span": 1,
     "close_iters": 1,
     "fill_holes": true,
     "min_rel_vol_ratio": 0.003,
     "use_hu_gate": true,
-    "min_liver_overlap": 0.15,
+    "min_liver_overlap": 0.0,
     "extra_seed_thresh": 1.01,
     "tau_agree_fs": 1.01,
     "tau_agree_fm": 1.01,
@@ -61,6 +60,6 @@
     "agree_min_z_span": 2,
     "unconf_fm_thresh": 0.12,
     "unconf_seed_delta": 0.0,
-    "intra_fm_grow_alpha": 0.08
+    "intra_fm_grow_alpha": 0.0
   }
 }

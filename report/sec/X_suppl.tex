@@ -69,30 +69,30 @@ All multi-GPU training and nested CV jobs ran on NVIDIA RTX PRO 6000 Blackwell G
 \subsection{Complete Experimental Inventory}
 \label{sec:suppl_table}
 
-All 197 verified pure from-scratch official evaluation records are stored verbatim in \texttt{artifacts/experiment\_log.csv} (105 Fold-0 ablations, 74 full 80-case 5-fold pooled OOF runs, 16 LOCO OOD evaluations, and 2 fold sanity checks). Building strictly on the frozen \texttt{01-03} checkpoints, we additionally executed 27 verified full 80-case five-fold Nested-CV training-free runs spanning Track~1 (HU soft-tissue gate, weighted/hybrid/logit/disagreement-gated consensus) and Track~2 (negative 104-organ exclusion, soft liver distance gating, 1\,mm liver-overlap gating, and Dual-Paradigm V5 cross-verification).
+All 197 verified pure from-scratch official evaluation records are stored verbatim in \texttt{artifacts/experiment\_log.csv} (105 Fold-0 ablations, 74 full 80-case 5-fold pooled OOF runs, 16 LOCO OOD evaluations, and 2 fold sanity checks). Building strictly on the frozen \texttt{01-03} checkpoints with zero external data or pretrained weights, we additionally executed full 80-case five-fold Nested-CV training-free ablations spanning CT-physics HU soft-tissue gating ($[-150, 350]$\,HU), weighted/hybrid/logit/disagreement-gated probability fusion, and $\pm$12\,HU Contrast-TTA.
 
-\subsection{Training-Free V5 Unanimous 5/5 Nested-CV Convergence}
+\subsection{Zero-Pretrained Training-Free Fold Stability}
 \label{sec:suppl_tf}
 
-\Cref{tab:tf_fold_conv} confirms that all five independent outer training splits (each using 64 patients, never seeing its held-out 16-patient fold) converged unanimously to the exact same V5 Dual-Paradigm operating point ($\tau_{\text{seed}}{=}0.58$, $\tau_{\text{grow}}{=}0.15$, $V_{\min}{=}80$\,mm$^3$, $c{=}1$, $\rho{=}0.003$, $\phi_{\text{liv}}{=}0.15$, $\tau_{\text{extra}}{=}\text{off}$, $\alpha{=}0.08$, HU gate on), yielding zero gap between in-sample global deployment (0.6715) and strict outer Nested-CV OOF (0.6715).
+\Cref{tab:tf_fold_conv} records the per-fold Nested-CV parameter stability of our deployed zero-pretrained \texttt{Weighted (0.35/0.45/0.20) + HU Gate} configuration: all five independent 64-patient training splits select the exact same core hysteresis parameters ($\tau_{\text{seed}}{=}0.70$, $\tau_{\text{grow}}{=}0.15$, $V_{\min}{=}60$\,mm$^3$, $c{=}1$, $\rho{=}0.003$, HU gate $[-150, 350]$\,HU at $0.05\times$), yielding strict 80-case OOF Mean6 of \textbf{0.6571} (\texttt{Prec$_0$ = 0.8088}, 5/6 empty scans).
 
 \begin{table}[h]
 \centering
-\caption{\textbf{Outer five-fold Nested-CV parameter stability of our Training-Free V5 Champion.} All five folds independently select the identical compact parameter vector.}
+\caption{\textbf{Outer five-fold Nested-CV stability of our zero-pretrained \texttt{Weighted + HU Gate} submission.} All five folds independently select identical hysteresis \& HU-gate rules.}
 \label{tab:tf_fold_conv}
 \resizebox{\linewidth}{!}{%
 \begin{tabular}{@{}c c c c c c c@{}}
 \toprule
-\textbf{Outer Fold} & \textbf{Inner Train $n$} & $\tau_{\text{seed}}/\tau_{\text{grow}}$ & $V_{\min}$ & $\phi_{\text{liv}}$ & $\alpha_{\text{intra-ZS}}$ & \textbf{Inner Mean6} \\
+\textbf{Outer Fold} & \textbf{Train $n$} & $\tau_{\text{seed}}/\tau_{\text{grow}}$ & $V_{\min}$ & \textbf{HU Gate} & $c / \rho$ & \textbf{Inner Mean6} \\
 \midrule
-Fold 0 & 64 & 0.58 / 0.15 & 80\,mm$^3$ & 0.15 & 0.08 & 0.6712 \\
-Fold 1 & 64 & 0.58 / 0.15 & 80\,mm$^3$ & 0.15 & 0.08 & 0.6568 \\
-Fold 2 & 64 & 0.58 / 0.15 & 80\,mm$^3$ & 0.15 & 0.08 & 0.6834 \\
-Fold 3 & 64 & 0.58 / 0.15 & 80\,mm$^3$ & 0.15 & 0.08 & 0.6683 \\
-Fold 4 & 64 & 0.58 / 0.15 & 80\,mm$^3$ & 0.15 & 0.08 & 0.6791 \\
+Fold 0 & 64 & 0.70 / 0.15 & 60\,mm$^3$ & $[-150,350]$ & 1 / 0.003 & 0.6527 \\
+Fold 1 & 64 & 0.70 / 0.15 & 60\,mm$^3$ & $[-150,350]$ & 1 / 0.003 & 0.6481 \\
+Fold 2 & 64 & 0.70 / 0.15 & 60\,mm$^3$ & $[-150,350]$ & 1 / 0.003 & 0.6717 \\
+Fold 3 & 64 & 0.70 / 0.15 & 60\,mm$^3$ & $[-150,350]$ & 1 / 0.003 & 0.6602 \\
+Fold 4 & 64 & 0.70 / 0.15 & 60\,mm$^3$ & $[-150,350]$ & 1 / 0.003 & 0.6632 \\
 \midrule
 \rowcolor{rowbest}
-\textbf{Pooled OOF} & \textbf{80 (strict)} & \textbf{0.58 / 0.15} & \textbf{80\,mm$^3$} & \textbf{0.15} & \textbf{0.08} & \textbf{0.6715} \\
+\textbf{Pooled OOF} & \textbf{80 (strict)} & \textbf{0.70 / 0.15} & \textbf{60\,mm$^3$} & \textbf{$[-150,350]$} & \textbf{1 / 0.003} & \textbf{0.6571} \\
 \bottomrule
 \end{tabular}%
 }

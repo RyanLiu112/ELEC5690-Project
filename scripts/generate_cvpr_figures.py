@@ -83,8 +83,8 @@ def make_fig1_pipeline() -> None:
     # Banner
     ax.text(
         50, 31.4,
-        "Two-Stage Multi-Scale Dual-Representation 3D Framework for TriALS Task 1 (Portal-Venous CT Only)",
-        ha="center", va="center", fontsize=8.35, fontweight="bold", color=DARK,
+        "100% Pure From-Scratch Two-Stage 3D Framework for TriALS Task 1 (Zero External Data / Zero Pretrained Weights)",
+        ha="center", va="center", fontsize=8.0, fontweight="bold", color=DARK,
     )
 
     # Stage 1: Input
@@ -127,10 +127,10 @@ def make_fig1_pipeline() -> None:
         fc="#FAF5FF", ec=PURPLE, title_c="#5B21B6",
     )
 
-    # Stage 5: Training-Free Dual-Paradigm Decoding (V5)
+    # Stage 5: Zero-Pretrained Training-Free HU Gate + Hysteresis
     box(
-        74.7, 8.8, 14.3, 14.8, "5. Training-Free V5",
-        "Exact Memoized 5-Fold CV\n\n• CT-physics HU soft gate\n• Frozen 1mm AtlasNet\n  (φ_liv=0.15, 8% intra-ZS)\n• τ_seed=0.58, τ_grow=0.15\n• V_min=80, 1-vox close\n• 5/5 unanimous folds",
+        74.7, 8.8, 14.3, 14.8, "5. Training-Free Gate",
+        "Zero External Weights\nStrict 5-Fold Nested CV\n\n• Weighted 0.35/0.45/0.20\n• CT-Physics HU [-150,350]\n  (0.05× outlier gate)\n• τ_seed=0.70, τ_grow=0.15\n• V_min=60, 1-vox close",
         fc="#FEF2F2", ec=RED, title_c="#991B1B",
     )
 
@@ -159,8 +159,8 @@ def make_fig1_pipeline() -> None:
     ax.add_patch(strip)
     ax.text(
         50, 1.55,
-        "80-Case 5-Fold OOF (vs B1 raw):  Stage-1 Mean6 0.4919 → 0.6546 (+16.3%)  |  Stage-2 Training-Free V5: Dice/c 0.6443 · Prec>.5 0.6449 · Prec>0 0.8188 · Mean6 0.6715 (+18.0%)  |  LOCO: 25.7×",
-        ha="center", va="center", fontsize=4.85, color="white", fontweight="bold",
+        "100% Zero-Pretrained 80-Case OOF (vs B1 raw 0.4919):  Stage-1 Champ3 0.6546 (+16.3%)  |  + Training-Free Weighted+HU: Mean6 0.6571 (+16.5%) · Prec>.5 0.6250 · Prec>0 0.8088 · LesDice 0.8180  |  LOCO: 25.7×",
+        ha="center", va="center", fontsize=4.7, color="white", fontweight="bold",
     )
 
     _save(fig, "fig1_pipeline")
